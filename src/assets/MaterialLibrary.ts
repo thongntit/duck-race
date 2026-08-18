@@ -53,6 +53,42 @@ export class MaterialLibrary {
     transparent: true,
     opacity: 0.9,
   });
+  readonly waterFoam = new THREE.MeshStandardMaterial({
+    color: 0x8edbd8,
+    emissive: 0x194e53,
+    emissiveIntensity: 0.28,
+    roughness: 0.34,
+    metalness: 0.04,
+  });
+  readonly airLane = new THREE.MeshPhysicalMaterial({
+    color: 0xb6e8f2,
+    emissive: 0x2b8ea5,
+    emissiveIntensity: 0.3,
+    roughness: 0.24,
+    metalness: 0.08,
+    clearcoat: 0.5,
+    transparent: true,
+    opacity: 0.62,
+  });
+  readonly airCloud = new THREE.MeshStandardMaterial({
+    color: 0xeaf8f6,
+    roughness: 0.98,
+    metalness: 0,
+  });
+  readonly airGate = new THREE.MeshStandardMaterial({
+    color: 0x8de8f0,
+    emissive: 0x2aa3b2,
+    emissiveIntensity: 0.85,
+    roughness: 0.3,
+    metalness: 0.18,
+  });
+  readonly airBeacon = new THREE.MeshStandardMaterial({
+    color: 0xffe18b,
+    emissive: 0xc56a2a,
+    emissiveIntensity: 1.1,
+    roughness: 0.26,
+    metalness: 0.12,
+  });
   readonly grass = new THREE.MeshStandardMaterial({
     color: 0x253f38,
     roughness: 0.98,
@@ -152,6 +188,11 @@ export class MaterialLibrary {
       this.curb,
       this.curbLight,
       this.water,
+      this.waterFoam,
+      this.airLane,
+      this.airCloud,
+      this.airGate,
+      this.airBeacon,
       this.grass,
       this.wood,
       this.canvas,

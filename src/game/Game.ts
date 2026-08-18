@@ -11,6 +11,7 @@ import { CameraRig } from '../systems/CameraRig';
 import { Hud, type HudDuckRow } from '../systems/Hud';
 import { VfxSystem } from '../systems/VfxSystem';
 import { createSeededRandom } from '../utils/random';
+import { getRaceModeConfig, RACE_MODE_ORDER, type RaceEventKind, type RaceMode } from './RaceMode';
 
 const LANE_COUNT = 8;
 const START_Z = 15.5;
@@ -22,7 +23,7 @@ const COUNTDOWN_DURATION = 3;
 const FINAL_SPRINT_THRESHOLD = 0.82;
 
 type RaceState = 'setup' | 'countdown' | 'racing' | 'final' | 'complete';
-type EventKind = 'boost' | 'shell' | 'splash' | 'banana' | 'chaos' | 'fallApart';
+type EventKind = RaceEventKind;
 
 type ScheduledEvent = {
   at: number;
@@ -75,6 +76,10 @@ export class Game {
   private readonly audio = new AudioSystem();
   private readonly hud = new Hud();
   private readonly cameraRig = new CameraRig(this.camera);
+  private readonly hemisphereLight = new THREE.HemisphereLight(0xf9eac8, 0x18333a, 1.8);
+  private readonly keyLight = new THREE.DirectionalLight(0xffefd0, 3.2);
+  private readonly rimLight = new THREE.DirectionalLight(0x7fc9d0, 1.8);
+  private readonly worlds = new Map<RaceMode, THREE.Group>();
   private readonly loop = new Loop(
     (delta, elapsed) => this.update(delta, elapsed),
     () => this.render(),
@@ -105,6 +110,7 @@ export class Game {
   private finishCount = 0;
   private eventLog: EventLogEntry[] = [];
   private bananaHazards: BananaHazard[] = [];
+  private raceMode: RaceMode = 'road';
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
@@ -114,6 +120,7 @@ export class Game {
       onStart: () => this.beginRace(this.hud.readNames()),
       onReplay: () => this.beginRace(this.hud.readNames()),
       onEditLineup: () => this.returnToSetup(),
+      onModeChange: (mode) => this.setRaceMode(mode),
       onPause: () => this.togglePause(),
       onSound: () => this.toggleSound(),
       onCamera: () => this.changeCamera(),
@@ -201,47 +208,78 @@ export class Game {
   }
 
   private createScene(): void {
-    this.scene.background = new THREE.Color(0x91b4ad);
-    this.scene.fog = new THREE.Fog(0x91b4ad, 28, 70);
-
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.scene.environment = pmrem.fromScene(room, 0.04).texture;
     this.scene.environmentIntensity = 0.68;
     pmrem.dispose();
-    const hemisphere = new THREE.HemisphereLight(0xf9eac8, 0x18333a, 1.8);
-    hemisphere.name = 'softSkyFill';
-    this.scene.add(hemisphere);
+    this.hemisphereLight.name = 'softSkyFill';
+    this.keyLight.name = 'warmKeyLight';
+    this.keyLight.position.set(-9, 17, 12);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 58;
+    this.keyLight.shadow.camera.left = -20;
+    this.keyLight.shadow.camera.right = 20;
+    this.keyLight.shadow.camera.top = 22;
+    this.keyLight.shadow.camera.bottom = -22;
+    this.keyLight.shadow.bias = -0.0002;
+    this.rimLight.name = 'coolRimLight';
+    this.rimLight.position.set(11, 8, -26);
+    this.scene.add(this.hemisphereLight, this.keyLight, this.rimLight);
 
-    const key = new THREE.DirectionalLight(0xffefd0, 3.2);
-    key.name = 'warmKeyLight';
-    key.position.set(-9, 17, 12);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 58;
-    key.shadow.camera.left = -20;
-    key.shadow.camera.right = 20;
-    key.shadow.camera.top = 22;
-    key.shadow.camera.bottom = -22;
-    key.shadow.bias = -0.0002;
-    this.scene.add(key);
-
-    const rim = new THREE.DirectionalLight(0x7fc9d0, 1.8);
-    rim.name = 'coolRimLight';
-    rim.position.set(11, 8, -26);
-    this.scene.add(rim);
-
-    const track = this.worldKit.createTrack(LANE_COUNT, START_Z, FINISH_Z);
-    this.scene.add(track);
+    for (const mode of RACE_MODE_ORDER) {
+      const world = this.worldKit.createTrack(LANE_COUNT, START_Z, FINISH_Z, mode);
+      world.visible = mode === this.raceMode;
+      this.worlds.set(mode, world);
+      this.scene.add(world);
+    }
     const masterIsMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
     this.gameMaster.root.position.set(masterIsMobile ? -5.1 : -6.8, 0.02, -5.5);
     this.gameMaster.root.scale.setScalar(masterIsMobile ? 0.82 : 1);
     this.scene.add(this.gameMaster.root);
+    this.applyRaceMode();
+  }
+
+  private applyRaceMode(): void {
+    const config = getRaceModeConfig(this.raceMode);
+    this.scene.background = new THREE.Color(config.background);
+    this.scene.fog = new THREE.Fog(config.fog, config.fogNear, config.fogFar);
+    this.renderer.toneMappingExposure = config.exposure;
+    this.hemisphereLight.color.set(config.hemisphereSky);
+    this.hemisphereLight.groundColor.set(config.hemisphereGround);
+    this.keyLight.color.set(config.keyLight);
+    this.rimLight.color.set(config.rimLight);
+    this.cameraRig.setRaceMode(this.raceMode);
+    for (const [mode, world] of this.worlds.entries()) world.visible = mode === this.raceMode;
+
+    const masterIsMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+    const masterY = this.raceMode === 'air' ? 2.4 : this.raceMode === 'water' ? 0.12 : 0.02;
+    this.gameMaster.root.position.set(masterIsMobile ? -5.1 : -6.8, masterY, -5.5);
+    this.gameMaster.root.scale.setScalar(masterIsMobile ? 0.82 : 1);
+    for (const duck of this.ducks) {
+      duck.visual.setRaceMode(this.raceMode, config.duckHeight(duck.lane, LANE_COUNT));
+    }
+  }
+
+  private setRaceMode(mode: RaceMode): void {
+    if (this.state !== 'setup') return;
+    this.raceMode = mode;
+    this.applyRaceMode();
+    this.hud.setMode(mode);
+    if (this.ducks.length > 0) {
+      this.clearDucks();
+      this.buildDucks(this.hud.readNames());
+    }
+    this.cameraRig.snapSetup();
+    this.publishDiagnostics();
   }
 
   private beginRace(names: string[], fromTest = false): void {
     void this.audio.unlock();
+    this.raceMode = this.hud.readMode();
+    this.applyRaceMode();
     if (!fromTest) this.runCounter += 1;
     const seed = this.testSeed ?? (this.sessionSeed + this.runCounter * 7919);
     this.currentRaceSeed = seed;
@@ -262,7 +300,7 @@ export class Game {
     this.countdown = COUNTDOWN_DURATION;
     this.lastPackCenter.set(0, 0, START_Z);
     this.hud.showRace(this.raceDuration);
-    this.hud.showEvent('LINEUP LOCKED', `${this.ducks.length} ducks entered · ${this.raceDuration}s of chaos`, '#f4c45f');
+    this.hud.showEvent('LINEUP LOCKED', `${getRaceModeConfig(this.raceMode).label} · ${this.ducks.length} ducks entered · ${this.raceDuration}s of chaos`, '#f4c45f');
     this.hud.showCountdown(COUNTDOWN_DURATION);
     this.gameMaster.clearThrow();
     this.playCue('click', 0.95);
@@ -276,17 +314,20 @@ export class Game {
       : 0;
     for (let index = 0; index < normalizedNames.length; index += 1) {
       const palette = this.materials.duckPalettes[index % this.materials.duckPalettes.length];
-      const visual = this.duckFactory.create(
-        normalizedNames[index],
-        index,
-        palette,
-        deriveDuckOutfitSeed(this.currentRaceSeed, index, normalizedNames[index]),
-      );
       const lane = normalizedNames.length <= LANE_COUNT ? laneStart + index : index % LANE_COUNT;
       const gridRow = Math.floor(index / LANE_COUNT);
       const laneX = laneToX(lane, LANE_COUNT) + ((gridRow % 3) - 1) * 0.08;
       const startZ = START_Z + Math.min(gridRow, 4) * 0.82;
       const courseLength = startZ - FINISH_Z;
+      const verticalOffset = getRaceModeConfig(this.raceMode).duckHeight(lane, LANE_COUNT);
+      const visual = this.duckFactory.create(
+        normalizedNames[index],
+        index,
+        palette,
+        deriveDuckOutfitSeed(this.currentRaceSeed, index, normalizedNames[index]),
+        this.raceMode,
+        verticalOffset,
+      );
       const duck: RaceDuck = {
         name: normalizedNames[index],
         lane,
@@ -303,7 +344,8 @@ export class Game {
         finishTime: 0,
         finishRank: 0,
       };
-      visual.root.position.set(laneX, 0, startZ);
+      visual.setRaceMode(this.raceMode, verticalOffset);
+      visual.root.position.set(laneX, verticalOffset, startZ);
       this.ducks.push(duck);
       this.scene.add(visual.root);
     }
@@ -344,7 +386,7 @@ export class Game {
           }
           this.throwGameMasterObject('boost', 0x80d4bd, targets[0]);
           this.recordEvent(event.kind, targets);
-          this.hud.showEvent('MUSHROOM MAYHEM', `${targets.map((duck) => duck.name).join(' + ')} got the suspicious shortcut`, '#80d4bd');
+          this.showModeEvent(event.kind, targets, '#80d4bd');
           this.playCue('event', 1.08);
           break;
         }
@@ -357,7 +399,7 @@ export class Game {
           this.setDuckModifier(target, 0.2, this.eventDuration(0.11), 'fallApart');
           target.visual.triggerFallApart(Math.round(this.rng() * 9));
           this.throwGameMasterObject('shell', 0xe96851, target);
-          this.hud.showEvent('SHELL SHOCK', `${target.name} was leading. That felt temporary.`, '#e96851');
+          this.showModeEvent(event.kind, [target], '#e96851');
           this.vfx.spawnBurst(target.visual.root.position, 0xe96851, 1.5);
           this.playCue('fall', 0.82);
           break;
@@ -368,7 +410,7 @@ export class Game {
           for (const duck of targets) this.setDuckModifier(duck, 0.46, this.eventDuration(0.1), 'splash');
           this.recordEvent(event.kind, targets, this.activeStandings(), 'front-pack slow');
           this.throwGameMasterObject('splash', 0x92c7ff, targets[0]);
-          this.hud.showEvent('INKY PUDDLE', `${targets.map((duck) => duck.name).join(' + ')} cannot see the racing line`, '#92c7ff');
+          this.showModeEvent(event.kind, targets, '#92c7ff');
           for (const duck of targets) this.vfx.spawnBurst(duck.visual.root.position, 0x92c7ff, 0.84);
           this.playCue('event', 0.9);
           break;
@@ -394,7 +436,7 @@ export class Game {
             eventLog,
           });
           this.throwGameMasterObject('banana', 0xf4c45f, hazardPosition);
-          this.hud.showEvent('BANANA DROP', `${target.name} has a peel waiting up ahead`, '#f4c45f');
+          this.showModeEvent(event.kind, [target], '#f4c45f');
           this.vfx.spawnBurst(hazardPosition, 0xf4c45f, 0.55);
           this.playCue('event', 0.96);
           break;
@@ -408,7 +450,7 @@ export class Game {
           this.setDuckModifier(target, 0.2, this.eventDuration(0.1), 'fallApart');
           target.visual.triggerFallApart(Math.round(this.rng() * 9));
           this.throwGameMasterObject('fallApart', 0xe96851, target);
-          this.hud.showEvent('STRUCTURAL QUACK', `${target.name} has come apart, emotionally and physically`, '#e96851');
+          this.showModeEvent(event.kind, [target], '#e96851');
           this.vfx.spawnBurst(target.visual.root.position, 0xe96851, 1.45);
           this.playCue('fall', 0.86);
           break;
@@ -429,7 +471,7 @@ export class Game {
           for (const duck of back) this.setDuckModifier(duck, 1.48, this.eventDuration(0.1), 'boost');
           this.throwGameMasterObject('lightning', 0xf4e56d, struck[0] ?? targets[0]);
           this.recordEvent(event.kind, targets, active, 'lightning knockback + temporary slow + trailing boost');
-          this.hud.showEvent('LIGHTNING QUACK', `${struck.map((duck) => duck.name).join(', ')} got struck · the back row smells opportunity`, '#f4c45f');
+          this.showModeEvent(event.kind, struck.length > 0 ? struck : targets, '#f4c45f');
           for (const duck of targets) this.vfx.spawnBurst(duck.visual.root.position, duck.visual.signalColor, 0.72);
           this.playCue('lightning', 1.18);
           break;
@@ -444,6 +486,11 @@ export class Game {
 
   private eventDuration(fraction: number): number {
     return Math.max(0.75, this.raceDuration * fraction);
+  }
+
+  private showModeEvent(kind: EventKind, targets: readonly RaceDuck[], color: string): void {
+    const message = getRaceModeConfig(this.raceMode).eventMessages[kind];
+    this.hud.showEvent(message.title, message.detail(targets.map((duck) => duck.name)), color);
   }
 
   private updateBananaHazards(): void {
@@ -461,7 +508,8 @@ export class Game {
       hazard.eventLog.effect = 'banana peel prop collision + traction loss + small knockback';
       this.vfx.triggerBanana(hazard.vfxId);
       this.vfx.spawnBurst(target.visual.root.position, 0xf4c45f, 0.9);
-      this.hud.showEvent('BANANA HIT', `${target.name} found the peel the hard way`, '#f4c45f');
+      const buoyMessage = getRaceModeConfig(this.raceMode).eventMessages.banana;
+      this.hud.showEvent(`${buoyMessage.title} HIT`, `${target.name} found the hazard the hard way`, '#f4c45f');
       this.playCue('banana', 0.96);
       this.bananaHazards.splice(index, 1);
     }
@@ -556,7 +604,8 @@ export class Game {
         duck.visual.setEvent('sprint');
       }
     }
-    this.hud.showEvent('FINAL WADDLE', 'the item boxes are empty · nobody is safe', '#80d4bd');
+    const finalLabel = this.raceMode === 'air' ? 'FINAL FLIGHT' : this.raceMode === 'water' ? 'FINAL SPLASH' : 'FINAL WADDLE';
+    this.hud.showEvent(finalLabel, 'the item boxes are empty · nobody is safe', '#80d4bd');
     this.vfx.spawnBurst(new THREE.Vector3(0, 0.2, FINISH_Z + 0.4), 0xf4c45f, 1.35);
     this.playCue('event', 1.25);
   }
@@ -567,7 +616,7 @@ export class Game {
     this.winner = this.winner || this.sortedDucks()[0]?.name || 'Nobody';
     const sorted = this.sortedDucks();
     for (const [index, duck] of sorted.entries()) duck.visual.setFinished(true, index === 0);
-    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? this.raceTime, sorted.map((duck) => this.toHudRow(duck)));
+    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? this.raceTime, sorted.map((duck) => this.toHudRow(duck)), this.raceMode);
     this.hud.flashWinner();
     this.vfx.spawnConfetti(new THREE.Vector3(0, 0.4, FINISH_Z), 0xf4c45f);
     this.playCue('win', 1);
@@ -591,10 +640,10 @@ export class Game {
 
   private statusForDuck(duck: RaceDuck): string {
     if (duck.event === 'fallApart') return 'in pieces';
-    if (duck.event === 'splash') return 'soggy';
+    if (duck.event === 'splash') return this.raceMode === 'water' ? 'in the chop' : this.raceMode === 'air' ? 'in a cloud' : 'soggy';
     if (duck.event === 'boost' || duck.event === 'sprint') return 'zooming';
-    if (duck.event === 'slip') return 'wobbling';
-    return 'waddling';
+    if (duck.event === 'slip') return this.raceMode === 'air' ? 'turbulent' : this.raceMode === 'water' ? 'drifting' : 'wobbling';
+    return this.raceMode === 'air' ? 'flapping' : this.raceMode === 'water' ? 'paddling' : 'waddling';
   }
 
   private sortedDucks(): RaceDuck[] {
@@ -617,10 +666,10 @@ export class Game {
     this.packCenter.set(0, 0, 0);
     for (const duck of this.ducks) {
       this.packCenter.x += duck.visual.root.position.x;
+      this.packCenter.y += duck.visual.root.position.y;
       this.packCenter.z += duck.visual.root.position.z;
     }
     this.packCenter.multiplyScalar(1 / this.ducks.length);
-    this.packCenter.y = 0;
     this.lastPackCenter.lerp(this.packCenter, 0.14);
     this.packCenter.copy(this.lastPackCenter);
   }
@@ -694,6 +743,10 @@ export class Game {
       setDuration: (value: number) => {
         this.testDuration = clampRaceDuration(value);
       },
+      setMode: (name: string) => {
+        if (name === 'road' || name === 'water' || name === 'air') this.setRaceMode(name);
+        else console.warn(`Unknown race mode: ${name}`);
+      },
       setState: (name: string) => {
         if (name === 'setup') this.returnToSetup();
         else if (name === 'active-play') this.setTestActivePlay();
@@ -740,7 +793,7 @@ export class Game {
     this.finalTriggered = true;
     this.state = 'complete';
     this.cameraRig.enterFinal();
-    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? 7.2, sorted.map((duck) => this.toHudRow(duck)));
+    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? 7.2, sorted.map((duck) => this.toHudRow(duck)), this.raceMode);
   }
 
   private publishDiagnostics(): void {
@@ -749,6 +802,8 @@ export class Game {
       frame: this.frame,
       elapsed: this.raceTime,
       state: this.state,
+      raceMode: this.raceMode,
+      courseLabel: getRaceModeConfig(this.raceMode).courseLabel,
       raceTime: this.raceTime,
       raceDuration: this.raceDuration,
       countdown: this.countdown,
@@ -756,7 +811,7 @@ export class Game {
       winner: this.winner,
       duckCount: this.ducks.length,
       bikeCount: this.ducks.reduce(
-        (count, duck) => count + (duck.visual.root.getObjectByName('duckBike') ? 1 : 0),
+        (count, duck) => count + (duck.visual.root.getObjectByName('duckBike')?.visible ? 1 : 0),
         0,
       ),
       leaderProgress: this.leadingProgress(),

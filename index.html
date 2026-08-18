@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#122329" />
     <meta name="description" content="Duck Derby is a funny seeded race randomizer for deciding who wins." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Duck Derby — a very scientific randomizer</title>
+    <title>Duck Derby — three worlds, one winner</title>
   </head>
   <body>
     <main id="app">
@@ -20,9 +20,9 @@
         </div>
         <div class="setup-layout">
           <div class="setup-copy">
-            <p class="eyebrow">RACE LAB / VOL. 03</p>
-            <h1>Who’s<br /><em>the fastest?</em></h1>
-            <p class="setup-intro">Enter a lineup. We add the chaos, the drama, and at least one avoidable structural failure.</p>
+            <p class="eyebrow">RACE LAB / VOL. 04</p>
+            <h1>Pick a world.<br /><em>Make it weird.</em></h1>
+            <p class="setup-intro">Road, water, or air: the ducks keep the chaos, but every course gets its own kind of trouble.</p>
           </div>
           <div class="lineup-card panel-card">
             <div class="card-heading">
@@ -31,6 +31,26 @@
                 <p class="card-caption">Who is ready to waddle?</p>
               </div>
               <span class="sticker">NO<br />FOWL<br />PLAY</span>
+            </div>
+            <div class="mode-picker">
+              <span class="option-label">CHOOSE YOUR COURSE</span>
+              <div class="mode-grid" role="group" aria-label="Choose race world">
+                <button class="mode-card is-selected" type="button" data-race-mode="road" aria-pressed="true">
+                  <span class="mode-index">01</span>
+                  <strong>Road</strong>
+                  <small>Asphalt · item chaos</small>
+                </button>
+                <button class="mode-card" type="button" data-race-mode="water" aria-pressed="false">
+                  <span class="mode-index">02</span>
+                  <strong>Water</strong>
+                  <small>Buoys · wakes · whirlpools</small>
+                </button>
+                <button class="mode-card" type="button" data-race-mode="air" aria-pressed="false">
+                  <span class="mode-index">03</span>
+                  <strong>Air</strong>
+                  <small>Cloud gates · turbulence</small>
+                </button>
+              </div>
             </div>
             <label for="names-input" class="sr-only">Duck names</label>
             <textarea id="names-input" rows="7" spellcheck="false">Waddles
@@ -68,6 +88,7 @@ Duchess Bill</textarea>
           <span class="brand-mark"><span class="brand-dot"></span> DUCK DERBY</span>
           <div class="race-meta">
             <span class="race-meta-label">LIVE / RANDOMIZED</span>
+            <span id="race-mode-label" class="race-mode-label">ROAD CIRCUIT</span>
             <span id="phase-label" class="race-phase">COUNTDOWN</span>
             <span id="race-timer" class="race-time">00:00.0</span>
             <span id="race-duration-label" class="race-duration">20s RACE</span>

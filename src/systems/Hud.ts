@@ -1,7 +1,10 @@
+import { getRaceModeConfig, type RaceMode } from '../game/RaceMode';
+
 export type HudActions = {
   onStart: () => void;
   onReplay: () => void;
   onEditLineup: () => void;
+  onModeChange: (mode: RaceMode) => void;
   onPause: () => void;
   onSound: () => void;
   onCamera: () => void;
@@ -25,6 +28,7 @@ export class Hud {
   private readonly statusLabel = this.getElement('#phase-label');
   private readonly timerLabel = this.getElement('#race-timer');
   private readonly durationLabel = this.getElement('#race-duration-label');
+  private readonly modeLabel = this.getElement('#race-mode-label');
   private readonly eventToast = this.getElement('#event-toast');
   private readonly eventTitle = this.getElement('#event-title');
   private readonly eventDetail = this.getElement('#event-detail');
@@ -44,16 +48,29 @@ export class Hud {
   private readonly resumeButton = this.getElement<HTMLButtonElement>('#resume-button');
   private readonly helper = this.getElement('#name-helper');
   private readonly flash = this.getElement('#screen-flash');
+  private readonly modeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-race-mode]'));
   private isMuted = false;
   private toastTimer = 0;
   private countdownTimer = 0;
+  private selectedMode: RaceMode = 'road';
+  private onModeChange: (mode: RaceMode) => void = () => undefined;
 
   constructor() {
     this.namesInput.addEventListener('input', () => this.refreshNameCount());
+    for (const button of this.modeButtons) {
+      button.addEventListener('click', () => {
+        const mode = button.dataset.raceMode;
+        if (!isRaceMode(mode)) return;
+        this.setMode(mode);
+        this.onModeChange(mode);
+      });
+    }
     this.refreshNameCount();
+    this.setMode(this.selectedMode);
   }
 
   bind(actions: HudActions): void {
+    this.onModeChange = actions.onModeChange;
     this.startButton.addEventListener('click', actions.onStart);
     this.replayButton.addEventListener('click', actions.onReplay);
     this.editButton.addEventListener('click', actions.onEditLineup);
@@ -78,6 +95,22 @@ export class Hud {
     return Math.min(120, Math.max(5, Math.round(parsed)));
   }
 
+  readMode(): RaceMode {
+    return this.selectedMode;
+  }
+
+  setMode(mode: RaceMode): void {
+    this.selectedMode = mode;
+    const config = getRaceModeConfig(mode);
+    for (const button of this.modeButtons) {
+      const isSelected = button.dataset.raceMode === mode;
+      button.classList.toggle('is-selected', isSelected);
+      button.setAttribute('aria-pressed', String(isSelected));
+    }
+    this.startButton.innerHTML = `Start ${config.selectorLabel.toLowerCase()} race <span aria-hidden="true">↗</span>`;
+    this.modeLabel.textContent = config.courseLabel;
+  }
+
   showSetup(): void {
     this.setupScreen.classList.remove('is-hidden');
     this.raceHud.classList.add('is-hidden');
@@ -96,18 +129,20 @@ export class Hud {
     this.pauseScreen.classList.add('is-hidden');
     this.clearCountdown();
     this.durationLabel.textContent = `${Math.round(duration)}s RACE`;
+    this.modeLabel.textContent = getRaceModeConfig(this.selectedMode).courseLabel;
     this.setCameraView('Chase cam', true);
     this.setPaused(false);
   }
 
-  showResults(winner: string, winnerTime: number, rows: HudDuckRow[]): void {
+  showResults(winner: string, winnerTime: number, rows: HudDuckRow[], mode: RaceMode): void {
     this.raceHud.classList.remove('is-hidden');
     this.resultsScreen.classList.remove('is-hidden');
     this.pauseScreen.classList.add('is-hidden');
     this.clearCountdown();
     this.setCameraView('Finish cam', false);
+    this.setMode(mode);
     this.winnerName.textContent = winner;
-    this.winnerMeta.textContent = `crossed the line in ${formatTime(winnerTime)} · fate approved`;
+    this.winnerMeta.textContent = `${getRaceModeConfig(mode).label} · crossed the line in ${formatTime(winnerTime)} · fate approved`;
     this.standings.innerHTML = rows
       .map(
         (row, index) => `
@@ -263,6 +298,10 @@ export class Hud {
     if (!element) throw new Error(`Missing HUD element: ${selector}`);
     return element;
   }
+}
+
+function isRaceMode(value: string | undefined): value is RaceMode {
+  return value === 'road' || value === 'water' || value === 'air';
 }
 
 function formatTime(seconds: number): string {

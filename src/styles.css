@@ -80,6 +80,24 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
 
 .card-caption { margin: -2px 0 20px; color: rgba(245, 237, 207, 0.72); font-size: 1.1rem; letter-spacing: -0.02em; }
 
+.mode-picker { margin: 2px 0 18px; padding-top: 14px; border-top: 1px solid rgba(245, 237, 207, 0.14); }
+
+.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+
+.mode-card { min-width: 0; min-height: 76px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; border: 1px solid rgba(245, 237, 207, 0.2); border-radius: 2px; padding: 9px 10px; color: rgba(245, 237, 207, 0.68); background: rgba(4, 16, 21, 0.46); text-align: left; transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, color 140ms ease; }
+
+.mode-card:hover { border-color: var(--teal); color: var(--cream); transform: translateY(-2px); }
+
+.mode-card.is-selected { border-color: var(--gold); color: var(--cream); background: linear-gradient(135deg, rgba(244, 196, 95, 0.16), rgba(128, 212, 189, 0.08)); box-shadow: inset 0 0 0 1px rgba(244, 196, 95, 0.12); }
+
+.mode-card:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+.mode-index { color: var(--teal); font-size: 0.52rem; font-weight: 900; letter-spacing: 0.12em; }
+
+.mode-card strong { font-size: 0.78rem; letter-spacing: -0.02em; }
+
+.mode-card small { overflow: hidden; width: 100%; color: rgba(245, 237, 207, 0.48); font-size: 0.52rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+
 .sticker, .result-stamp { display: grid; place-items: center; width: 62px; min-width: 62px; aspect-ratio: 1; border: 1px solid rgba(245, 237, 207, 0.55); border-radius: 50%; color: var(--coral); font-size: 0.5rem; font-weight: 900; letter-spacing: 0.12em; line-height: 1.08; text-align: center; transform: rotate(8deg); }
 
 #names-input { display: block; width: 100%; min-height: 150px; max-height: 34vh; resize: vertical; border: 1px solid rgba(245, 237, 207, 0.2); border-radius: 2px; outline: none; padding: 15px 16px; color: var(--cream); background: rgba(4, 16, 21, 0.62); font-size: 1rem; line-height: 1.62; transition: border-color 160ms ease, box-shadow 160ms ease; }
@@ -131,6 +149,8 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
 .race-meta { display: flex; align-items: baseline; gap: 13px; margin-left: auto; margin-right: 20px; }
 
 .race-meta-label { color: rgba(245, 237, 207, 0.48); font-size: 0.6rem; letter-spacing: 0.15em; }
+
+.race-mode-label { color: var(--teal); font-size: 0.6rem; font-weight: 900; letter-spacing: 0.12em; }
 
 .race-phase { color: var(--gold); font-size: 0.7rem; font-weight: 900; letter-spacing: 0.16em; }
 
@@ -239,6 +259,7 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
   .footer-credit { display: none; }
   .topline-note { display: none; }
   .race-meta-label { display: none; }
+  .race-mode-label { display: none; }
   .race-duration { display: none; }
   .race-topbar { right: max(14px, env(safe-area-inset-right)); left: max(14px, env(safe-area-inset-left)); }
   .race-meta { gap: 8px; margin-right: 0; }
@@ -254,6 +275,8 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
   .setup-layout { gap: 22px; }
   .lineup-card { padding: 18px; }
   .card-caption { margin-bottom: 14px; font-size: 0.94rem; }
+  .mode-card { min-height: 58px; padding: 7px 8px; }
+  .mode-card small { display: none; }
   #names-input { min-height: 132px; font-size: 0.9rem; }
   .race-options { align-items: flex-start; }
   .option-help { max-width: 170px; line-height: 1.35; }

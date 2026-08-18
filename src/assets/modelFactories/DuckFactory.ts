@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DuckPalette, MaterialLibrary } from '../MaterialLibrary';
+import type { RaceMode } from '../../game/RaceMode';
 import { createSeededRandom } from '../../utils/random';
 
 export type DuckEventVisual = 'none' | 'boost' | 'slip' | 'splash' | 'fallApart' | 'sprint';
@@ -93,6 +94,8 @@ export class DuckVisual {
   private readonly footRight = new THREE.Group();
   private readonly tail = new THREE.Group();
   private readonly bike = new THREE.Group();
+  private readonly waterGear = new THREE.Group();
+  private readonly airGear = new THREE.Group();
   private readonly outfitRoot = new THREE.Group();
   private readonly outfitGeometries: THREE.BufferGeometry[] = [];
   private readonly bikeWheels: THREE.Mesh[] = [];
@@ -113,6 +116,8 @@ export class DuckVisual {
   private readonly baseScale = new THREE.Vector3(1, 1, 1);
   private nameplateBaseY = 2.18;
   private event: DuckEventVisual = 'none';
+  private raceMode: RaceMode = 'road';
+  private heightOffset = 0;
   private fallTimer = 0;
   private fallSeed = 0;
 
@@ -131,6 +136,8 @@ export class DuckVisual {
     },
     private readonly isMobile = false,
     outfitSeed = 0,
+    raceMode: RaceMode = 'road',
+    verticalOffset = 0,
   ) {
     this.name = name;
     this.lane = lane;
@@ -153,6 +160,12 @@ export class DuckVisual {
     this.configureBike(geometries, sharedBike.tire);
     this.root.add(this.bike);
     this.parts.push(this.makePart(this.bike, new THREE.Vector3(-0.18, 0.06, 0.14), new THREE.Vector3(0.16, -0.26, 0.32)));
+
+    this.configureWaterGear(geometries);
+    this.configureAirGear(geometries);
+    this.root.add(this.waterGear, this.airGear);
+    this.parts.push(this.makePart(this.waterGear, new THREE.Vector3(0.16, 0.04, 0.12), new THREE.Vector3(-0.1, 0.22, 0.2)));
+    this.parts.push(this.makePart(this.airGear, new THREE.Vector3(0.18, 0.1, -0.16), new THREE.Vector3(0.16, -0.24, 0.18)));
 
     const body = new THREE.Mesh(geometries.body, this.bodyMaterial);
     body.name = 'duckBody';
@@ -270,6 +283,7 @@ export class DuckVisual {
     this.nameplate.position.set(0, 2.18, 0);
     this.nameplate.scale.set(1.42, 0.34, 1);
     this.root.add(this.nameplate);
+    this.setRaceMode(raceMode, verticalOffset);
   }
 
   setFinished(isFinished: boolean, isWinner = false): void {
@@ -279,6 +293,15 @@ export class DuckVisual {
 
   setEvent(event: DuckEventVisual): void {
     this.event = event;
+  }
+
+  setRaceMode(mode: RaceMode, verticalOffset = 0): void {
+    this.raceMode = mode;
+    this.heightOffset = verticalOffset;
+    this.bike.visible = mode === 'road';
+    this.waterGear.visible = mode === 'water';
+    this.airGear.visible = mode === 'air';
+    this.nameplateBaseY = mode === 'air' ? 2.44 : mode === 'water' ? 2.28 : 2.18;
   }
 
   configureGameMaster(): void {
@@ -296,19 +319,28 @@ export class DuckVisual {
 
   update(delta: number, elapsed: number, speed: number): void {
     const moving = Math.min(speed / 5.4, 1.2);
-    const bob = Math.sin(elapsed * 12 + this.lane * 1.7) * (0.035 + moving * 0.035);
+    const bob = this.raceMode === 'air'
+      ? Math.sin(elapsed * 7.2 + this.lane * 1.7) * (0.06 + moving * 0.06)
+      : this.raceMode === 'water'
+        ? Math.sin(elapsed * 10.5 + this.lane * 1.7) * (0.05 + moving * 0.045)
+        : Math.sin(elapsed * 12 + this.lane * 1.7) * (0.035 + moving * 0.035);
     const eventLean = this.event === 'slip' ? Math.sin(elapsed * 21 + this.lane) * 0.12 : 0;
-    this.root.position.y = bob;
+    this.root.position.y = this.heightOffset + bob;
+    this.root.rotation.x = this.raceMode === 'air' ? Math.sin(elapsed * 4.5 + this.lane) * 0.035 : 0;
     this.root.rotation.z = eventLean + Math.sin(elapsed * 4.6 + this.lane) * 0.018;
     this.root.scale.lerp(this.baseScale, 1 - Math.exp(-delta * 10));
 
     this.head.rotation.x = Math.sin(elapsed * 7.5 + this.lane) * 0.025;
-    this.wingLeft.rotation.z = -0.16 + Math.sin(elapsed * 14 + this.lane) * (0.08 + moving * 0.06);
-    this.wingRight.rotation.z = 0.16 - Math.sin(elapsed * 14 + this.lane) * (0.08 + moving * 0.06);
+    const wingFlap = this.raceMode === 'air' ? 0.2 + moving * 0.12 : 0.08 + moving * 0.06;
+    const wingRate = this.raceMode === 'air' ? 19 : 14;
+    this.wingLeft.rotation.z = -0.16 + Math.sin(elapsed * wingRate + this.lane) * wingFlap;
+    this.wingRight.rotation.z = 0.16 - Math.sin(elapsed * wingRate + this.lane) * wingFlap;
     this.footLeft.rotation.z = Math.sin(elapsed * 15 + this.lane) * 0.22;
     this.footRight.rotation.z = -Math.sin(elapsed * 15 + this.lane) * 0.22;
     this.tail.rotation.y = Math.sin(elapsed * 8 + this.lane) * 0.08;
     this.bike.rotation.z = eventLean * 0.7;
+    this.waterGear.rotation.y = Math.sin(elapsed * 2.2 + this.lane) * 0.06;
+    this.airGear.rotation.z = Math.sin(elapsed * 5.6 + this.lane) * 0.04;
     for (const wheel of this.bikeWheels) wheel.rotation.x += speed * delta * 2.6;
     this.nameplate.position.y = this.nameplateBaseY + bob;
 
@@ -397,6 +429,39 @@ export class DuckVisual {
     frontWheel.castShadow = true;
     this.bikeWheels.push(rearWheel, frontWheel);
     this.bike.add(frame, rearWheel, frontWheel);
+  }
+
+  private configureWaterGear(geometries: DuckGeometryKit): void {
+    this.waterGear.name = 'waterFloatGear';
+    const float = new THREE.Mesh(geometries.floatRing, this.accentMaterial);
+    float.name = 'floatRing';
+    float.rotation.x = Math.PI / 2;
+    float.position.y = 0.62;
+    float.scale.set(1.08, 0.84, 1);
+    float.castShadow = true;
+    this.waterGear.add(float);
+    const flag = new THREE.Mesh(geometries.floatFlag, this.scarfMaterial);
+    flag.name = 'floatFlag';
+    flag.position.set(0, 1.38, 0.18);
+    flag.rotation.x = Math.PI / 2;
+    this.waterGear.add(flag);
+  }
+
+  private configureAirGear(geometries: DuckGeometryKit): void {
+    this.airGear.name = 'airFlightGear';
+    for (const side of [-1, 1]) {
+      const foil = new THREE.Mesh(geometries.airfoil, this.accentMaterial);
+      foil.name = side < 0 ? 'leftAirfoil' : 'rightAirfoil';
+      foil.position.set(side * 0.52, 0.79, 0.18);
+      foil.rotation.z = side * 0.12;
+      foil.castShadow = true;
+      this.airGear.add(foil);
+    }
+    const tailFin = new THREE.Mesh(geometries.airFin, this.scarfMaterial);
+    tailFin.name = 'airTailFin';
+    tailFin.position.set(0, 0.97, 0.63);
+    tailFin.rotation.x = Math.PI / 2;
+    this.airGear.add(tailFin);
   }
 
   private buildOutfit(
@@ -786,7 +851,14 @@ export class DuckFactory {
 
   constructor(private readonly materials: MaterialLibrary) {}
 
-  create(name: string, lane: number, palette: DuckPalette, outfitSeed = 0): DuckVisual {
+  create(
+    name: string,
+    lane: number,
+    palette: DuckPalette,
+    outfitSeed = 0,
+    raceMode: RaceMode = 'road',
+    verticalOffset = 0,
+  ): DuckVisual {
     return new DuckVisual(
       name,
       lane,
@@ -798,6 +870,8 @@ export class DuckFactory {
       { dark: this.outfitDark, lens: this.outfitLens, light: this.outfitLight },
       this.isMobile,
       outfitSeed,
+      raceMode,
+      verticalOffset,
     );
   }
 
@@ -827,6 +901,10 @@ export class DuckGeometryKit {
   readonly shadow = new THREE.CircleGeometry(0.7, 20);
   readonly bikeWheel = new THREE.TorusGeometry(0.34, 0.06, 8, 18);
   readonly bikeFrame = createBikeFrameGeometry();
+  readonly floatRing = new THREE.TorusGeometry(0.62, 0.075, 8, 24);
+  readonly floatFlag = new THREE.PlaneGeometry(0.34, 0.2);
+  readonly airfoil = new THREE.BoxGeometry(0.64, 0.055, 0.24);
+  readonly airFin = new THREE.ConeGeometry(0.14, 0.42, 4);
   readonly outfitHelmet = new THREE.SphereGeometry(0.52, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
   readonly outfitVisor = new THREE.BoxGeometry(0.9, 0.08, 0.3);
   readonly outfitCap = new THREE.CylinderGeometry(0.34, 0.42, 0.16, 10);
@@ -866,6 +944,10 @@ export class DuckGeometryKit {
       this.shadow,
       this.bikeWheel,
       this.bikeFrame,
+      this.floatRing,
+      this.floatFlag,
+      this.airfoil,
+      this.airFin,
       this.outfitHelmet,
       this.outfitVisor,
       this.outfitCap,

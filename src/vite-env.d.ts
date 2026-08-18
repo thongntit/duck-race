@@ -4,6 +4,8 @@ interface ThreeGameDiagnostics {
   frame: number;
   elapsed: number;
   state: 'setup' | 'countdown' | 'racing' | 'final' | 'complete';
+  raceMode: 'road' | 'water' | 'air';
+  courseLabel: string;
   raceTime: number;
   raceDuration: number;
   countdown: number;
@@ -68,6 +70,7 @@ interface ThreeGameDiagnostics {
 interface ThreeGameTestHooks {
   seed(value: number): void;
   setDuration(value: number): void;
+  setMode(name: string): void;
   setState(name: string): void;
   setPausedForScreenshot(paused: boolean): void;
   setReducedMotion(enabled: boolean): void;
