@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#122329" />
+    <meta name="description" content="Duck Derby is a funny seeded race randomizer for deciding who wins." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Duck Derby — a very scientific randomizer</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" aria-label="Three-dimensional duck race"></canvas>
+      <div id="screen-flash" aria-hidden="true"></div>
+
+      <section id="setup-screen" class="screen-layer" aria-label="Set up a duck race">
+        <div class="setup-topline">
+          <span class="brand-mark"><span class="brand-dot"></span> DUCK DERBY</span>
+          <span class="topline-note">A highly questionable randomizer</span>
+        </div>
+        <div class="setup-layout">
+          <div class="setup-copy">
+            <p class="eyebrow">RACE LAB / VOL. 03</p>
+            <h1>Who’s<br /><em>the fastest?</em></h1>
+            <p class="setup-intro">Enter a lineup. We add the chaos, the drama, and at least one avoidable structural failure.</p>
+          </div>
+          <div class="lineup-card panel-card">
+            <div class="card-heading">
+              <div>
+            <p class="eyebrow">THE LINEUP <span id="name-count">6 RACERS</span></p>
+                <p class="card-caption">Who is ready to waddle?</p>
+              </div>
+              <span class="sticker">NO<br />FOWL<br />PLAY</span>
+            </div>
+            <label for="names-input" class="sr-only">Duck names</label>
+            <textarea id="names-input" rows="7" spellcheck="false">Waddles
+Quack Sparrow
+Mayo
+Sir Flaps-a-lot
+Nugget
+Duchess Bill</textarea>
+            <div class="race-options">
+              <label for="duration-input">
+                <span class="option-label">RACE DURATION</span>
+                <span class="option-help">How long should fate stay undecided?</span>
+              </label>
+              <div class="duration-control">
+                <input id="duration-input" type="number" min="5" max="120" step="5" value="20" inputmode="numeric" />
+                <span>SEC</span>
+              </div>
+            </div>
+            <div class="input-foot">
+              <span id="name-helper">Unlimited racers · one name per line · no skill required</span>
+              <button id="start-button" class="primary-button" type="button">Start the race <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="setup-footer">
+          <span><b>01</b> name your contenders</span>
+          <span><b>02</b> choose the chaos window</span>
+          <span><b>03</b> argue with the result</span>
+          <span class="footer-credit">No duck was consulted.</span>
+        </div>
+      </section>
+
+      <section id="race-hud" class="is-hidden" aria-live="polite">
+        <div class="race-topbar">
+          <span class="brand-mark"><span class="brand-dot"></span> DUCK DERBY</span>
+          <div class="race-meta">
+            <span class="race-meta-label">LIVE / RANDOMIZED</span>
+            <span id="phase-label" class="race-phase">COUNTDOWN</span>
+            <span id="race-timer" class="race-time">00:00.0</span>
+            <span id="race-duration-label" class="race-duration">20s RACE</span>
+          </div>
+          <div class="hud-actions">
+            <button id="sound-button" class="quiet-button" type="button" aria-pressed="false">Sound on</button>
+            <button id="pause-button" class="quiet-button" type="button">Pause</button>
+          </div>
+        </div>
+        <div id="live-board" class="live-board" aria-label="Live standings"></div>
+        <div class="camera-control" aria-label="Camera controls">
+          <span class="camera-kicker">VIEW</span>
+          <button id="camera-button" class="quiet-button camera-button" type="button" aria-label="Change camera angle. Current view: Chase cam">Chase cam</button>
+        </div>
+        <div class="race-footer-note"><span class="footer-pip"></span> all ducks are autonomous · consequences are not</div>
+        <div id="countdown-callout" class="countdown-callout is-hidden" role="status" aria-live="assertive">
+          <strong id="countdown-number">3</strong>
+          <span id="countdown-caption">GET READY</span>
+        </div>
+        <div id="event-toast" class="event-toast is-hidden" role="status">
+          <span class="toast-kicker">MYSTERY ITEM</span>
+          <strong id="event-title">MYSTERY EVENT</strong>
+          <span id="event-detail">someone pressed the wrong button</span>
+        </div>
+      </section>
+
+      <section id="pause-screen" class="modal-screen is-hidden" aria-label="Race paused">
+        <div class="pause-card panel-card">
+          <p class="eyebrow">TIME OUT</p>
+          <h2>Let the ducks<br /><em>think about it.</em></h2>
+          <button id="resume-button" class="primary-button" type="button">Resume the drama <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+
+      <section id="results-screen" class="modal-screen is-hidden" aria-label="Race results">
+        <div class="results-card panel-card">
+          <div class="results-heading">
+            <div>
+              <p class="eyebrow">OFFICIAL-ISH RESULT</p>
+              <h2>We have<br /><em>a winner.</em></h2>
+            </div>
+            <span class="result-stamp">FATE<br />DECIDED</span>
+          </div>
+          <div class="winner-block">
+            <span class="winner-kicker">THE CHAMPION IS</span>
+            <strong id="winner-name">Waddles</strong>
+            <span id="winner-meta">crossed the line · fate approved</span>
+          </div>
+          <div id="standings" class="standings"></div>
+          <div class="result-actions">
+            <button id="replay-button" class="primary-button" type="button">Run it again <span aria-hidden="true">↗</span></button>
+            <button id="edit-lineup" class="text-button" type="button">Edit the lineup</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

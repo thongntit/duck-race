@@ -1,0 +1,823 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DuckFactory, type DuckEventVisual, type DuckVisual } from '../assets/modelFactories/DuckFactory';
+import { GameMasterVisual, type GameMasterThrowKind } from '../assets/modelFactories/GameMasterFactory';
+import { laneToX, WorldPropKit } from '../assets/modelFactories/WorldPropKit';
+import { MaterialLibrary } from '../assets/MaterialLibrary';
+import { Loop } from '../core/Loop';
+import { createRenderer, resizeRenderer } from '../core/Renderer';
+import { AudioSystem, type AudioCue } from '../systems/AudioSystem';
+import { CameraRig } from '../systems/CameraRig';
+import { Hud, type HudDuckRow } from '../systems/Hud';
+import { VfxSystem } from '../systems/VfxSystem';
+import { createSeededRandom } from '../utils/random';
+
+const LANE_COUNT = 8;
+const START_Z = 15.5;
+const FINISH_Z = -25.5;
+const DEFAULT_RACE_DURATION = 20;
+const MIN_RACE_DURATION = 5;
+const MAX_RACE_DURATION = 120;
+const COUNTDOWN_DURATION = 3;
+const FINAL_SPRINT_THRESHOLD = 0.82;
+
+type RaceState = 'setup' | 'countdown' | 'racing' | 'final' | 'complete';
+type EventKind = 'boost' | 'shell' | 'splash' | 'banana' | 'chaos' | 'fallApart';
+
+type ScheduledEvent = {
+  at: number;
+  kind: EventKind;
+  applied: boolean;
+};
+
+type EventLogEntry = {
+  kind: string;
+  time: number;
+  targets: string[];
+  targetRanks: number[];
+  effect: string;
+};
+
+type BananaHazard = {
+  target: RaceDuck;
+  progress: number;
+  vfxId: number;
+  expiresAt: number;
+  eventLog: EventLogEntry;
+};
+
+type RaceDuck = {
+  name: string;
+  lane: number;
+  laneX: number;
+  visual: DuckVisual;
+  basePace: number;
+  startZ: number;
+  courseLength: number;
+  progress: number;
+  speedMultiplier: number;
+  modifierUntil: number;
+  event: DuckEventVisual;
+  finished: boolean;
+  finishTime: number;
+  finishRank: number;
+};
+
+export class Game {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.1, 100);
+  private readonly materials = new MaterialLibrary();
+  private readonly worldKit = new WorldPropKit(this.materials);
+  private readonly duckFactory = new DuckFactory(this.materials);
+  private readonly gameMaster = new GameMasterVisual(this.duckFactory, this.materials);
+  private readonly vfx = new VfxSystem(this.scene);
+  private readonly audio = new AudioSystem();
+  private readonly hud = new Hud();
+  private readonly cameraRig = new CameraRig(this.camera);
+  private readonly loop = new Loop(
+    (delta, elapsed) => this.update(delta, elapsed),
+    () => this.render(),
+  );
+  private readonly packCenter = new THREE.Vector3();
+  private readonly lastPackCenter = new THREE.Vector3();
+  private readonly environmentTexture: THREE.Texture | null = null;
+  private readonly sessionSeed = readSessionSeed();
+  private currentRaceSeed = this.sessionSeed;
+  private rng = createSeededRandom(this.sessionSeed);
+  private readonly onKeyDown = (event: KeyboardEvent) => this.handleKeyDown(event);
+  private ducks: RaceDuck[] = [];
+  private scheduledEvents: ScheduledEvent[] = [];
+  private frame = 0;
+  private raceTime = 0;
+  private raceDuration = DEFAULT_RACE_DURATION;
+  private countdown = COUNTDOWN_DURATION;
+  private previewTime = 0;
+  private state: RaceState = 'setup';
+  private paused = false;
+  private reducedMotion = false;
+  private muted = false;
+  private finalTriggered = false;
+  private runCounter = 0;
+  private testSeed: number | null = null;
+  private testDuration: number | null = null;
+  private winner = '';
+  private finishCount = 0;
+  private eventLog: EventLogEntry[] = [];
+  private bananaHazards: BananaHazard[] = [];
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = createRenderer(canvas);
+    this.renderer.toneMappingExposure = 1.08;
+    this.createScene();
+    this.hud.bind({
+      onStart: () => this.beginRace(this.hud.readNames()),
+      onReplay: () => this.beginRace(this.hud.readNames()),
+      onEditLineup: () => this.returnToSetup(),
+      onPause: () => this.togglePause(),
+      onSound: () => this.toggleSound(),
+      onCamera: () => this.changeCamera(),
+    });
+    window.addEventListener('keydown', this.onKeyDown);
+    this.buildDucks(this.hud.readNames());
+    this.cameraRig.snapSetup();
+    resizeRenderer(this.renderer, this.camera, 1.75);
+    this.installTestHooks();
+    this.publishDiagnostics();
+  }
+
+  start(): void {
+    this.loop.start();
+  }
+
+  dispose(): void {
+    this.loop.stop();
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.audio.dispose();
+    this.clearDucks();
+    this.gameMaster.dispose();
+    this.vfx.dispose();
+    this.worldKit.dispose();
+    this.duckFactory.dispose();
+    this.materials.dispose();
+    this.environmentTexture?.dispose();
+    this.renderer.dispose();
+    window.__THREE_GAME_DIAGNOSTICS__ = undefined;
+    window.__THREE_GAME_TEST_HOOKS__ = undefined;
+  }
+
+  private update(delta: number, elapsed: number): void {
+    this.frame += 1;
+    const safeDelta = Math.min(delta, 0.05);
+    resizeRenderer(this.renderer, this.camera, 1.75);
+
+    if (this.paused) {
+      this.publishDiagnostics();
+      return;
+    }
+
+    const animationDelta = this.reducedMotion ? 0 : safeDelta;
+    if (this.state === 'setup') {
+      this.previewTime += animationDelta;
+      this.updateVisuals(animationDelta, this.previewTime, 0);
+      this.cameraRig.update(animationDelta || safeDelta, this.packCenter, FINISH_Z, START_Z);
+    } else if (this.state === 'countdown') {
+      const previousStep = Math.ceil(this.countdown);
+      this.countdown = Math.max(0, this.countdown - safeDelta);
+      const nextStep = Math.ceil(this.countdown);
+      if (nextStep > 0 && nextStep !== previousStep) this.hud.showCountdown(nextStep);
+      this.previewTime += animationDelta;
+      this.updateVisuals(animationDelta, this.previewTime, 0);
+      this.cameraRig.update(safeDelta, this.packCenter, FINISH_Z, START_Z);
+      if (this.countdown <= 0) {
+        this.state = 'racing';
+        this.raceTime = 0;
+        this.hud.showEvent('GO!', 'the gate has lost control of the situation', '#80d4bd');
+        this.hud.showGo();
+        this.playCue('start', 1);
+      }
+    } else if (this.state === 'racing' || this.state === 'final') {
+      this.raceTime += safeDelta;
+      this.applyScheduledEvents();
+      this.updateRace(safeDelta, animationDelta);
+      this.updateBananaHazards();
+      if (!this.finalTriggered && (this.leadingProgress() >= FINAL_SPRINT_THRESHOLD || this.raceTime >= this.raceDuration * FINAL_SPRINT_THRESHOLD)) this.startFinalSprint();
+      if (this.finishCount < this.ducks.length && this.raceTime >= this.raceDuration * 1.45) this.finishRemainingAtTimeLimit();
+      if (this.finishCount === this.ducks.length) this.completeRace();
+    } else {
+      this.updateVisuals(animationDelta, this.raceTime, 0);
+      this.cameraRig.update(safeDelta, this.packCenter, FINISH_Z, START_Z);
+    }
+
+    this.gameMaster.update(animationDelta, this.state === 'setup' ? this.previewTime : this.raceTime);
+    this.vfx.update(animationDelta);
+    this.updateHud();
+    this.publishDiagnostics();
+    void elapsed;
+  }
+
+  private render(): void {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private createScene(): void {
+    this.scene.background = new THREE.Color(0x91b4ad);
+    this.scene.fog = new THREE.Fog(0x91b4ad, 28, 70);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
+    this.scene.environmentIntensity = 0.68;
+    pmrem.dispose();
+    const hemisphere = new THREE.HemisphereLight(0xf9eac8, 0x18333a, 1.8);
+    hemisphere.name = 'softSkyFill';
+    this.scene.add(hemisphere);
+
+    const key = new THREE.DirectionalLight(0xffefd0, 3.2);
+    key.name = 'warmKeyLight';
+    key.position.set(-9, 17, 12);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 0.5;
+    key.shadow.camera.far = 58;
+    key.shadow.camera.left = -20;
+    key.shadow.camera.right = 20;
+    key.shadow.camera.top = 22;
+    key.shadow.camera.bottom = -22;
+    key.shadow.bias = -0.0002;
+    this.scene.add(key);
+
+    const rim = new THREE.DirectionalLight(0x7fc9d0, 1.8);
+    rim.name = 'coolRimLight';
+    rim.position.set(11, 8, -26);
+    this.scene.add(rim);
+
+    const track = this.worldKit.createTrack(LANE_COUNT, START_Z, FINISH_Z);
+    this.scene.add(track);
+    const masterIsMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+    this.gameMaster.root.position.set(masterIsMobile ? -5.1 : -6.8, 0.02, -5.5);
+    this.gameMaster.root.scale.setScalar(masterIsMobile ? 0.82 : 1);
+    this.scene.add(this.gameMaster.root);
+  }
+
+  private beginRace(names: string[], fromTest = false): void {
+    void this.audio.unlock();
+    if (!fromTest) this.runCounter += 1;
+    const seed = this.testSeed ?? (this.sessionSeed + this.runCounter * 7919);
+    this.currentRaceSeed = seed;
+    this.rng = createSeededRandom(seed);
+    this.raceDuration = clampRaceDuration(this.testDuration ?? this.hud.readDuration());
+    this.cameraRig.resetRaceView();
+    this.clearBananaHazards();
+    this.clearDucks();
+    this.buildDucks(names);
+    this.scheduledEvents = this.createEventSchedule();
+    this.eventLog = [];
+    this.state = 'countdown';
+    this.paused = false;
+    this.finalTriggered = false;
+    this.finishCount = 0;
+    this.winner = '';
+    this.raceTime = 0;
+    this.countdown = COUNTDOWN_DURATION;
+    this.lastPackCenter.set(0, 0, START_Z);
+    this.hud.showRace(this.raceDuration);
+    this.hud.showEvent('LINEUP LOCKED', `${this.ducks.length} ducks entered · ${this.raceDuration}s of chaos`, '#f4c45f');
+    this.hud.showCountdown(COUNTDOWN_DURATION);
+    this.gameMaster.clearThrow();
+    this.playCue('click', 0.95);
+    this.cameraRig.snapRace(START_Z);
+  }
+
+  private buildDucks(names: string[]): void {
+    const normalizedNames = names.length >= 2 ? names : ['Waddles', 'Mayo'];
+    const laneStart = normalizedNames.length <= LANE_COUNT
+      ? Math.floor((LANE_COUNT - normalizedNames.length) / 2)
+      : 0;
+    for (let index = 0; index < normalizedNames.length; index += 1) {
+      const palette = this.materials.duckPalettes[index % this.materials.duckPalettes.length];
+      const visual = this.duckFactory.create(
+        normalizedNames[index],
+        index,
+        palette,
+        deriveDuckOutfitSeed(this.currentRaceSeed, index, normalizedNames[index]),
+      );
+      const lane = normalizedNames.length <= LANE_COUNT ? laneStart + index : index % LANE_COUNT;
+      const gridRow = Math.floor(index / LANE_COUNT);
+      const laneX = laneToX(lane, LANE_COUNT) + ((gridRow % 3) - 1) * 0.08;
+      const startZ = START_Z + Math.min(gridRow, 4) * 0.82;
+      const courseLength = startZ - FINISH_Z;
+      const duck: RaceDuck = {
+        name: normalizedNames[index],
+        lane,
+        laneX,
+        visual,
+        basePace: 0.92 + this.rng() * 0.18,
+        startZ,
+        courseLength,
+        progress: 0,
+        speedMultiplier: 1,
+        modifierUntil: 0,
+        event: 'none',
+        finished: false,
+        finishTime: 0,
+        finishRank: 0,
+      };
+      visual.root.position.set(laneX, 0, startZ);
+      this.ducks.push(duck);
+      this.scene.add(visual.root);
+    }
+    this.computePackCenter();
+  }
+
+  private clearDucks(): void {
+    for (const duck of this.ducks) {
+      this.scene.remove(duck.visual.root);
+      duck.visual.dispose();
+    }
+    this.ducks.length = 0;
+  }
+
+  private createEventSchedule(): ScheduledEvent[] {
+    return [
+      { at: this.raceDuration * 0.14, kind: 'boost', applied: false },
+      { at: this.raceDuration * 0.3, kind: 'shell', applied: false },
+      { at: this.raceDuration * 0.46, kind: 'splash', applied: false },
+      { at: this.raceDuration * 0.6, kind: 'banana', applied: false },
+      { at: this.raceDuration * 0.74, kind: 'chaos', applied: false },
+      { at: this.raceDuration * 0.87, kind: 'fallApart', applied: false },
+    ];
+  }
+
+  private applyScheduledEvents(): void {
+    for (const event of this.scheduledEvents) {
+      if (event.applied || this.raceTime < event.at) continue;
+      event.applied = true;
+      switch (event.kind) {
+        case 'boost': {
+          const active = this.activeStandings();
+          const targets = active.slice(-Math.min(2, active.length));
+          if (targets.length === 0) continue;
+          for (const duck of targets) {
+            this.setDuckModifier(duck, 1.52, this.eventDuration(0.12), 'boost');
+            this.vfx.spawnBurst(duck.visual.root.position, duck.visual.signalColor, 1.05);
+          }
+          this.throwGameMasterObject('boost', 0x80d4bd, targets[0]);
+          this.recordEvent(event.kind, targets);
+          this.hud.showEvent('MUSHROOM MAYHEM', `${targets.map((duck) => duck.name).join(' + ')} got the suspicious shortcut`, '#80d4bd');
+          this.playCue('event', 1.08);
+          break;
+        }
+        case 'shell': {
+          const standings = this.activeStandings();
+          const target = standings[0];
+          if (!target) continue;
+          this.recordEvent(event.kind, [target], standings, 'leader knockback + fall-apart');
+          target.progress = Math.max(0, target.progress - (0.045 + this.rng() * 0.03));
+          this.setDuckModifier(target, 0.2, this.eventDuration(0.11), 'fallApart');
+          target.visual.triggerFallApart(Math.round(this.rng() * 9));
+          this.throwGameMasterObject('shell', 0xe96851, target);
+          this.hud.showEvent('SHELL SHOCK', `${target.name} was leading. That felt temporary.`, '#e96851');
+          this.vfx.spawnBurst(target.visual.root.position, 0xe96851, 1.5);
+          this.playCue('fall', 0.82);
+          break;
+        }
+        case 'splash': {
+          const targets = this.activeStandings().slice(0, 2);
+          if (targets.length === 0) continue;
+          for (const duck of targets) this.setDuckModifier(duck, 0.46, this.eventDuration(0.1), 'splash');
+          this.recordEvent(event.kind, targets, this.activeStandings(), 'front-pack slow');
+          this.throwGameMasterObject('splash', 0x92c7ff, targets[0]);
+          this.hud.showEvent('INKY PUDDLE', `${targets.map((duck) => duck.name).join(' + ')} cannot see the racing line`, '#92c7ff');
+          for (const duck of targets) this.vfx.spawnBurst(duck.visual.root.position, 0x92c7ff, 0.84);
+          this.playCue('event', 0.9);
+          break;
+        }
+        case 'banana': {
+          const active = this.activeStandings();
+          const target = active[Math.floor(this.rng() * active.length)];
+          if (!target) continue;
+          const hazardProgress = Math.min(0.92, target.progress + 0.12 + this.rng() * 0.02);
+          const lifetime = Math.max(2.2, this.eventDuration(0.22));
+          const hazardSideOffset = target.lane % 2 === 0 ? 0.42 : -0.42;
+          const hazardPosition = new THREE.Vector3(
+            target.laneX,
+            0,
+            target.startZ - hazardProgress * target.courseLength,
+          );
+          const eventLog = this.recordEvent(event.kind, [target], active, 'banana peel prop placed ahead; collision pending');
+          this.bananaHazards.push({
+            target,
+            progress: hazardProgress,
+            vfxId: this.vfx.spawnBanana(hazardPosition, target.lane, lifetime, hazardSideOffset),
+            expiresAt: this.raceTime + lifetime,
+            eventLog,
+          });
+          this.throwGameMasterObject('banana', 0xf4c45f, hazardPosition);
+          this.hud.showEvent('BANANA DROP', `${target.name} has a peel waiting up ahead`, '#f4c45f');
+          this.vfx.spawnBurst(hazardPosition, 0xf4c45f, 0.55);
+          this.playCue('event', 0.96);
+          break;
+        }
+        case 'fallApart': {
+          const active = this.activeStandings();
+          const target = active[Math.min(1, active.length - 1)];
+          if (!target) continue;
+          this.recordEvent(event.kind, [target], active, 'fall-apart + knockback');
+          target.progress = Math.max(0, target.progress - 0.035);
+          this.setDuckModifier(target, 0.2, this.eventDuration(0.1), 'fallApart');
+          target.visual.triggerFallApart(Math.round(this.rng() * 9));
+          this.throwGameMasterObject('fallApart', 0xe96851, target);
+          this.hud.showEvent('STRUCTURAL QUACK', `${target.name} has come apart, emotionally and physically`, '#e96851');
+          this.vfx.spawnBurst(target.visual.root.position, 0xe96851, 1.45);
+          this.playCue('fall', 0.86);
+          break;
+        }
+        case 'chaos': {
+          const active = this.activeStandings();
+          const front = active.slice(0, Math.min(3, active.length));
+          const back = active.slice(-Math.min(2, active.length)).filter((duck) => !front.includes(duck));
+          const struck = front.slice(0, Math.min(2, front.length));
+          const targets = [...front, ...back];
+          if (targets.length === 0) continue;
+          for (const duck of front) this.setDuckModifier(duck, 0.64, this.eventDuration(0.09), 'slip');
+          for (const duck of struck) {
+            duck.progress = Math.max(0, duck.progress - (0.055 + this.rng() * 0.025));
+            this.setDuckModifier(duck, 0.24, this.eventDuration(0.14), 'slip');
+            this.vfx.spawnLightning(duck.visual.root.position, 0xf4e56d, duck.lane);
+          }
+          for (const duck of back) this.setDuckModifier(duck, 1.48, this.eventDuration(0.1), 'boost');
+          this.throwGameMasterObject('lightning', 0xf4e56d, struck[0] ?? targets[0]);
+          this.recordEvent(event.kind, targets, active, 'lightning knockback + temporary slow + trailing boost');
+          this.hud.showEvent('LIGHTNING QUACK', `${struck.map((duck) => duck.name).join(', ')} got struck · the back row smells opportunity`, '#f4c45f');
+          for (const duck of targets) this.vfx.spawnBurst(duck.visual.root.position, duck.visual.signalColor, 0.72);
+          this.playCue('lightning', 1.18);
+          break;
+        }
+      }
+    }
+  }
+
+  private activeStandings(): RaceDuck[] {
+    return this.sortedDucks().filter((duck) => !duck.finished);
+  }
+
+  private eventDuration(fraction: number): number {
+    return Math.max(0.75, this.raceDuration * fraction);
+  }
+
+  private updateBananaHazards(): void {
+    for (let index = this.bananaHazards.length - 1; index >= 0; index -= 1) {
+      const hazard = this.bananaHazards[index];
+      const target = hazard.target;
+      if (target.finished || this.raceTime >= hazard.expiresAt) {
+        this.vfx.removeBanana(hazard.vfxId);
+        this.bananaHazards.splice(index, 1);
+        continue;
+      }
+      if (target.progress < hazard.progress - 0.012) continue;
+      target.progress = Math.max(0, target.progress - 0.025);
+      this.setDuckModifier(target, 0.24, this.eventDuration(0.08), 'slip');
+      hazard.eventLog.effect = 'banana peel prop collision + traction loss + small knockback';
+      this.vfx.triggerBanana(hazard.vfxId);
+      this.vfx.spawnBurst(target.visual.root.position, 0xf4c45f, 0.9);
+      this.hud.showEvent('BANANA HIT', `${target.name} found the peel the hard way`, '#f4c45f');
+      this.playCue('banana', 0.96);
+      this.bananaHazards.splice(index, 1);
+    }
+  }
+
+  private recordEvent(
+    kind: EventKind,
+    targets: RaceDuck[],
+    standings = this.activeStandings(),
+    effect = 'item effect',
+  ): EventLogEntry {
+    const entry = {
+      kind,
+      time: Number(this.raceTime.toFixed(2)),
+      targets: targets.map((duck) => duck.name),
+      targetRanks: targets.map((duck) => standings.indexOf(duck) + 1),
+      effect,
+    };
+    this.eventLog.push(entry);
+    return entry;
+  }
+
+  private setDuckModifier(duck: RaceDuck, multiplier: number, duration: number, event: DuckEventVisual): void {
+    duck.speedMultiplier = multiplier;
+    duck.modifierUntil = this.raceTime + duration;
+    duck.event = event;
+    duck.visual.setEvent(event);
+  }
+
+  private updateRace(delta: number, animationDelta: number): void {
+    this.computePackCenter();
+    const sprintMultiplier = this.state === 'final' ? 1.2 : 1;
+    for (const duck of this.ducks) {
+      if (duck.modifierUntil > 0 && this.raceTime >= duck.modifierUntil) {
+        duck.speedMultiplier = 1;
+        duck.modifierUntil = 0;
+        duck.event = 'none';
+        duck.visual.setEvent('none');
+      }
+      const speed = duck.courseLength * duck.basePace * duck.speedMultiplier * sprintMultiplier / this.raceDuration;
+      if (!duck.finished) {
+        duck.progress = Math.min(1, duck.progress + speed * delta / duck.courseLength);
+        if (duck.progress >= 1) this.finishDuck(duck);
+      }
+      const drift = Math.sin(this.raceTime * 2.6 + duck.lane * 1.8) * 0.045;
+      const slip = duck.event === 'slip' ? Math.sin(this.raceTime * 20 + duck.lane) * 0.16 : 0;
+      duck.visual.root.position.x = duck.laneX + drift + slip;
+      duck.visual.root.position.z = duck.startZ - duck.progress * duck.courseLength;
+      duck.visual.update(animationDelta, this.raceTime, duck.finished ? 0.5 : speed);
+    }
+    this.computePackCenter();
+    this.cameraRig.update(delta, this.packCenter, FINISH_Z, START_Z);
+  }
+
+  private updateVisuals(delta: number, time: number, speed: number): void {
+    this.computePackCenter();
+    for (const duck of this.ducks) {
+      const previewSpeed = speed || (duck.courseLength * duck.basePace) / this.raceDuration;
+      duck.visual.update(delta, time, previewSpeed * 0.8);
+    }
+  }
+
+  private finishDuck(duck: RaceDuck): void {
+    duck.progress = 1;
+    duck.finished = true;
+    duck.finishTime = this.raceTime;
+    this.finishCount += 1;
+    duck.finishRank = this.finishCount;
+    duck.visual.setFinished(true, this.finishCount === 1);
+    this.vfx.spawnConfetti(duck.visual.root.position, duck.visual.signalColor);
+    this.playCue('finish', 0.93 + this.finishCount * 0.035);
+    if (this.finishCount === 1) {
+      this.winner = duck.name;
+      this.hud.showEvent('PHOTO FINISH', `${duck.name} has committed to victory`, '#f4c45f');
+    }
+  }
+
+  private finishRemainingAtTimeLimit(): void {
+    for (const duck of this.sortedDucks()) {
+      if (!duck.finished) this.finishDuck(duck);
+    }
+  }
+
+  private startFinalSprint(): void {
+    this.finalTriggered = true;
+    this.state = 'final';
+    this.cameraRig.enterFinal();
+    this.hud.setCameraView(this.cameraRig.viewLabel, false);
+    for (const duck of this.ducks) {
+      if (!duck.finished) {
+        duck.event = 'sprint';
+        duck.visual.setEvent('sprint');
+      }
+    }
+    this.hud.showEvent('FINAL WADDLE', 'the item boxes are empty · nobody is safe', '#80d4bd');
+    this.vfx.spawnBurst(new THREE.Vector3(0, 0.2, FINISH_Z + 0.4), 0xf4c45f, 1.35);
+    this.playCue('event', 1.25);
+  }
+
+  private completeRace(): void {
+    if (this.state === 'complete') return;
+    this.state = 'complete';
+    this.winner = this.winner || this.sortedDucks()[0]?.name || 'Nobody';
+    const sorted = this.sortedDucks();
+    for (const [index, duck] of sorted.entries()) duck.visual.setFinished(true, index === 0);
+    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? this.raceTime, sorted.map((duck) => this.toHudRow(duck)));
+    this.hud.flashWinner();
+    this.vfx.spawnConfetti(new THREE.Vector3(0, 0.4, FINISH_Z), 0xf4c45f);
+    this.playCue('win', 1);
+  }
+
+  private updateHud(): void {
+    if (this.state === 'setup' || this.state === 'complete') return;
+    const sorted = this.sortedDucks();
+    const phase = this.state === 'countdown' ? 'COUNTDOWN' : this.state === 'final' ? 'FINAL SPRINT' : 'RACING';
+    this.hud.updateRace(phase, this.raceTime, this.countdown, sorted.map((duck) => this.toHudRow(duck)), sorted[0]?.name ?? '—');
+  }
+
+  private toHudRow(duck: RaceDuck): HudDuckRow {
+    return {
+      name: duck.name,
+      progress: duck.progress,
+      status: duck.finished ? `finished · ${formatSeconds(duck.finishTime)}` : this.statusForDuck(duck),
+      color: `#${duck.visual.signalColor.getHexString()}`,
+    };
+  }
+
+  private statusForDuck(duck: RaceDuck): string {
+    if (duck.event === 'fallApart') return 'in pieces';
+    if (duck.event === 'splash') return 'soggy';
+    if (duck.event === 'boost' || duck.event === 'sprint') return 'zooming';
+    if (duck.event === 'slip') return 'wobbling';
+    return 'waddling';
+  }
+
+  private sortedDucks(): RaceDuck[] {
+    return [...this.ducks].sort((a, b) => {
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      return b.progress - a.progress;
+    });
+  }
+
+  private leadingProgress(): number {
+    return this.ducks.reduce((best, duck) => Math.max(best, duck.progress), 0);
+  }
+
+  private computePackCenter(): void {
+    if (this.ducks.length === 0) {
+      this.packCenter.set(0, 0, START_Z);
+      return;
+    }
+    this.packCenter.set(0, 0, 0);
+    for (const duck of this.ducks) {
+      this.packCenter.x += duck.visual.root.position.x;
+      this.packCenter.z += duck.visual.root.position.z;
+    }
+    this.packCenter.multiplyScalar(1 / this.ducks.length);
+    this.packCenter.y = 0;
+    this.lastPackCenter.lerp(this.packCenter, 0.14);
+    this.packCenter.copy(this.lastPackCenter);
+  }
+
+  private togglePause(): void {
+    if (this.state !== 'countdown' && this.state !== 'racing' && this.state !== 'final') return;
+    this.paused = !this.paused;
+    this.hud.setPaused(this.paused);
+    this.playCue('click', this.paused ? 0.82 : 1.08);
+  }
+
+  private toggleSound(): void {
+    this.muted = !this.muted;
+    this.audio.setMuted(this.muted);
+    this.hud.setMuted(this.muted);
+    if (!this.muted) this.playCue('click', 1.12);
+  }
+
+  private changeCamera(): void {
+    if (this.state !== 'countdown' && this.state !== 'racing') return;
+    this.cameraRig.cycleRaceView();
+    this.hud.setCameraView(this.cameraRig.viewLabel, true);
+    this.playCue('click', 1.04);
+  }
+
+  private returnToSetup(): void {
+    this.paused = false;
+    this.state = 'setup';
+    this.clearBananaHazards();
+    this.gameMaster.clearThrow();
+    this.clearDucks();
+    this.cameraRig.resetRaceView();
+    this.buildDucks(this.hud.readNames());
+    this.hud.showSetup();
+    this.cameraRig.snapSetup();
+  }
+
+  private handleKeyDown(event: KeyboardEvent): void {
+    if (event.code === 'KeyP') {
+      event.preventDefault();
+      this.togglePause();
+    } else if (event.code === 'Enter' && this.state === 'setup') {
+      event.preventDefault();
+      this.beginRace(this.hud.readNames());
+    } else if (event.code === 'KeyR' && this.state === 'complete') {
+      event.preventDefault();
+      this.beginRace(this.hud.readNames());
+    }
+  }
+
+  private clearBananaHazards(): void {
+    for (const hazard of this.bananaHazards) this.vfx.removeBanana(hazard.vfxId);
+    this.bananaHazards.length = 0;
+    this.vfx.clearBananas();
+  }
+
+  private playCue(cue: AudioCue, pitch: number): void {
+    if (!this.muted) this.audio.cue(cue, pitch);
+  }
+
+  private throwGameMasterObject(kind: GameMasterThrowKind, color: THREE.ColorRepresentation, target: RaceDuck | THREE.Vector3): void {
+    const targetPosition = target instanceof THREE.Vector3 ? target : target.visual.root.position;
+    this.gameMaster.throwObject(kind, color, targetPosition);
+  }
+
+  private installTestHooks(): void {
+    window.__THREE_GAME_TEST_HOOKS__ = {
+      seed: (value: number) => {
+        this.testSeed = value;
+      },
+      setDuration: (value: number) => {
+        this.testDuration = clampRaceDuration(value);
+      },
+      setState: (name: string) => {
+        if (name === 'setup') this.returnToSetup();
+        else if (name === 'active-play') this.setTestActivePlay();
+        else if (name === 'complete') this.setTestComplete();
+        else console.warn(`Unknown test state: ${name}`);
+      },
+      setPausedForScreenshot: (paused: boolean) => {
+        this.paused = paused;
+        this.hud.setPaused(paused && this.state !== 'complete' && this.state !== 'setup');
+      },
+      setReducedMotion: (enabled: boolean) => {
+        this.reducedMotion = enabled;
+      },
+      hideDebugUi: () => undefined,
+    };
+  }
+
+  private setTestActivePlay(): void {
+    this.beginRace(this.hud.readNames(), true);
+    this.state = 'racing';
+    this.countdown = 0;
+    this.raceTime = 3.55;
+    for (const [index, duck] of this.ducks.entries()) {
+      duck.progress = 0.21 + index * 0.035 + this.rng() * 0.08;
+      duck.visual.root.position.z = duck.startZ - duck.progress * duck.courseLength;
+    }
+    this.cameraRig.snapRace(START_Z);
+    this.updateHud();
+  }
+
+  private setTestComplete(): void {
+    this.beginRace(this.hud.readNames(), true);
+    const sorted = [...this.ducks].sort((a, b) => b.basePace - a.basePace);
+    for (const [index, duck] of sorted.entries()) {
+      duck.progress = 1;
+      duck.finished = true;
+      duck.finishRank = index + 1;
+      duck.finishTime = 7.2 + index * 0.13;
+      duck.visual.root.position.z = FINISH_Z;
+      duck.visual.setFinished(true, index === 0);
+    }
+    this.finishCount = this.ducks.length;
+    this.winner = sorted[0]?.name ?? 'Nobody';
+    this.finalTriggered = true;
+    this.state = 'complete';
+    this.cameraRig.enterFinal();
+    this.hud.showResults(this.winner, sorted[0]?.finishTime ?? 7.2, sorted.map((duck) => this.toHudRow(duck)));
+  }
+
+  private publishDiagnostics(): void {
+    const info = this.renderer.info;
+    window.__THREE_GAME_DIAGNOSTICS__ = {
+      frame: this.frame,
+      elapsed: this.raceTime,
+      state: this.state,
+      raceTime: this.raceTime,
+      raceDuration: this.raceDuration,
+      countdown: this.countdown,
+      countdownStep: this.state === 'countdown' ? Math.ceil(this.countdown) : 0,
+      winner: this.winner,
+      duckCount: this.ducks.length,
+      bikeCount: this.ducks.reduce(
+        (count, duck) => count + (duck.visual.root.getObjectByName('duckBike') ? 1 : 0),
+        0,
+      ),
+      leaderProgress: this.leadingProgress(),
+      cameraView: this.cameraRig.viewName,
+      startGatePresent: this.scene.getObjectByName('startGate') !== undefined,
+      ducks: this.sortedDucks().map((duck) => ({
+        name: duck.name,
+        lane: duck.lane,
+        laneX: Number(duck.laneX.toFixed(3)),
+        progress: Number(duck.progress.toFixed(3)),
+        finished: duck.finished,
+        event: duck.event,
+        outfit: duck.visual.outfitLabel,
+      })),
+      eventLog: this.eventLog,
+      gameMaster: this.gameMaster.getDiagnostics(),
+      vfx: this.vfx.getDiagnostics(),
+      renderer: {
+        calls: info.render.calls,
+        triangles: info.render.triangles,
+        geometries: info.memory.geometries,
+        textures: info.memory.textures,
+      },
+      quality: {
+        dpr: Math.min(window.devicePixelRatio || 1, 1.75),
+        postPasses: 0,
+        shadowMap: 1024,
+        instancedCurbBlocks: 1,
+      },
+      canvas: {
+        clientWidth: this.canvas.clientWidth,
+        clientHeight: this.canvas.clientHeight,
+        width: this.canvas.width,
+        height: this.canvas.height,
+        dpr: Math.min(window.devicePixelRatio || 1, 1.75),
+      },
+    };
+  }
+}
+
+function readSessionSeed(): number {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const values = new Uint32Array(1);
+    crypto.getRandomValues(values);
+    return values[0];
+  }
+  return 0x5eed1234;
+}
+
+function formatSeconds(value: number): string {
+  return `${value.toFixed(1)}s`;
+}
+
+function clampRaceDuration(value: number): number {
+  return Math.min(MAX_RACE_DURATION, Math.max(MIN_RACE_DURATION, Math.round(value)));
+}
+
+function deriveDuckOutfitSeed(seed: number, index: number, name: string): number {
+  let value = (seed ^ Math.imul(index + 1, 0x9e3779b9)) >>> 0;
+  for (let character = 0; character < name.length; character += 1) {
+    value = Math.imul(value ^ name.charCodeAt(character), 0x01000193) >>> 0;
+  }
+  return value;
+}
