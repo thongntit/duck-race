@@ -1,4 +1,5 @@
 export type RaceMode = 'road' | 'water' | 'air';
+export type RaceModeSelection = 'random' | RaceMode;
 
 export type RaceEventKind = 'boost' | 'shell' | 'splash' | 'banana' | 'chaos' | 'fallApart';
 
@@ -35,9 +36,42 @@ export type RaceModeConfig = {
 
 const names = (targets: readonly string[]): string => targets.join(' + ');
 
-export const RACE_MODE_ORDER: readonly RaceMode[] = ['road', 'water', 'air'];
+export const RACE_WORLD_ORDER: readonly RaceMode[] = ['road', 'water', 'air'];
+export const RACE_MODE_ORDER: readonly RaceModeSelection[] = ['random', ...RACE_WORLD_ORDER];
 
-export const RACE_MODE_CONFIGS: Record<RaceMode, RaceModeConfig> = {
+export const RACE_MODE_CONFIGS: Record<RaceModeSelection, RaceModeConfig> = {
+  random: {
+    label: 'Random race',
+    selectorLabel: 'Random',
+    selectorDetail: 'Road · water · air',
+    eyebrow: 'LUCKY DRAW',
+    setupIntro: 'Let the course choose. Every seeded draw can send the ducks to asphalt, open water, or the cloud deck.',
+    courseLabel: 'RANDOM DRAW',
+    background: 0x91b4ad,
+    fog: 0x91b4ad,
+    fogNear: 28,
+    fogFar: 70,
+    hemisphereSky: 0xf9eac8,
+    hemisphereGround: 0x18333a,
+    keyLight: 0xffefd0,
+    rimLight: 0x7fc9d0,
+    exposure: 1.08,
+    cameraSetupY: 7.8,
+    cameraSetupTargetY: 0.8,
+    cameraRaceY: 8.3,
+    cameraRaceTargetY: 0.7,
+    cameraFinalY: 7.1,
+    cameraFinalTargetY: 1.45,
+    duckHeight: () => 0.02,
+    eventMessages: {
+      boost: { title: 'MYSTERY BOOST', detail: (targets) => `${names(targets)} got the suspicious shortcut` },
+      shell: { title: 'RANDOM SHOCK', detail: (targets) => `${names(targets)} was leading. That felt temporary.` },
+      splash: { title: 'WEATHER EVENT', detail: (targets) => `${names(targets)} cannot see the racing line` },
+      banana: { title: 'SURPRISE HAZARD', detail: (targets) => `${names(targets)} has trouble waiting up ahead` },
+      chaos: { title: 'CHAOS DRAW', detail: (targets) => `${names(targets)} got struck · the pack is reshuffled` },
+      fallApart: { title: 'UNLUCKY QUACK', detail: (targets) => `${names(targets)} has come apart, emotionally and physically` },
+    },
+  },
   road: {
     label: 'Road race',
     selectorLabel: 'Road',
@@ -73,19 +107,19 @@ export const RACE_MODE_CONFIGS: Record<RaceMode, RaceModeConfig> = {
   water: {
     label: 'Water race',
     selectorLabel: 'Water',
-    selectorDetail: 'Buoys · wakes · whirlpools',
-    eyebrow: 'TIDAL RUN',
-    setupIntro: 'Trade the tarmac for open water. Expect buoy bonks, rogue wakes, and ducks who suddenly think they are captains.',
-    courseLabel: 'TIDAL RUN',
-    background: 0x4c91a0,
-    fog: 0x387585,
-    fogNear: 22,
-    fogFar: 68,
-    hemisphereSky: 0xd8f2e7,
-    hemisphereGround: 0x123c4b,
-    keyLight: 0xffe9b5,
-    rimLight: 0x8ce5eb,
-    exposure: 1.12,
+    selectorDetail: 'Clear blue · water plants',
+    eyebrow: 'RIVER RUN',
+    setupIntro: 'Trade the tarmac for a clear blue river. Follow the water plants, dodge the wakes, and try not to become scenery.',
+    courseLabel: 'RIVER RUN',
+    background: 0x5aa0c2,
+    fog: 0x5aa0c2,
+    fogNear: 24,
+    fogFar: 82,
+    hemisphereSky: 0xd8eff0,
+    hemisphereGround: 0x103c59,
+    keyLight: 0xffe4ac,
+    rimLight: 0x62c7e4,
+    exposure: 1.1,
     cameraSetupY: 6.9,
     cameraSetupTargetY: 0.35,
     cameraRaceY: 6.6,
@@ -94,12 +128,12 @@ export const RACE_MODE_CONFIGS: Record<RaceMode, RaceModeConfig> = {
     cameraFinalTargetY: 0.8,
     duckHeight: () => 0.12,
     eventMessages: {
-      boost: { title: 'TIDAL BOOST', detail: (targets) => `${names(targets)} caught a fast current` },
+      boost: { title: 'RIVER BOOST', detail: (targets) => `${names(targets)} caught a fast current` },
       shell: { title: 'WAKE SHOCK', detail: (targets) => `${names(targets)} got sideswiped by a rival wake` },
-      splash: { title: 'SPLASHDOWN', detail: (targets) => `${names(targets)} disappeared into the chop` },
-      banana: { title: 'BUOY BONK', detail: (targets) => `${names(targets)} found a buoy in the worst possible place` },
-      chaos: { title: 'STORM FRONT', detail: (targets) => `${names(targets)} got rolled by the swell · the pack is reshuffled` },
-      fallApart: { title: 'HULL QUACK', detail: (targets) => `${names(targets)} is taking on water and dignity` },
+      splash: { title: 'SPLASHDOWN', detail: (targets) => `${names(targets)} disappeared into the deep blue` },
+      banana: { title: 'REED SNAG', detail: (targets) => `${names(targets)} found the water plants in the worst possible place` },
+      chaos: { title: 'RIVER SURGE', detail: (targets) => `${names(targets)} got rolled by the current · the pack is reshuffled` },
+      fallApart: { title: 'WET QUACK', detail: (targets) => `${names(targets)} is taking on water and dignity` },
     },
   },
   air: {
@@ -136,6 +170,6 @@ export const RACE_MODE_CONFIGS: Record<RaceMode, RaceModeConfig> = {
   },
 };
 
-export function getRaceModeConfig(mode: RaceMode): RaceModeConfig {
+export function getRaceModeConfig(mode: RaceModeSelection): RaceModeConfig {
   return RACE_MODE_CONFIGS[mode];
 }

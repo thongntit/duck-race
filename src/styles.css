@@ -54,6 +54,8 @@ button { cursor: pointer; }
 
 .setup-topline, .race-topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 
+.setup-topline-actions { display: flex; align-items: center; gap: 14px; }
+
 .brand-mark { display: inline-flex; align-items: center; gap: 10px; color: var(--cream); font-size: 0.73rem; font-weight: 900; letter-spacing: 0.18em; }
 
 .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 4px rgba(233, 104, 81, 0.18), 0 0 18px rgba(233, 104, 81, 0.4); }
@@ -82,7 +84,7 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
 
 .mode-picker { margin: 2px 0 18px; padding-top: 14px; border-top: 1px solid rgba(245, 237, 207, 0.14); }
 
-.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+.mode-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
 
 .mode-card { min-width: 0; min-height: 76px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; border: 1px solid rgba(245, 237, 207, 0.2); border-radius: 2px; padding: 9px 10px; color: rgba(245, 237, 207, 0.68); background: rgba(4, 16, 21, 0.46); text-align: left; transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, color 140ms ease; }
 
@@ -162,6 +164,8 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
 
 .quiet-button, .text-button { border: 1px solid rgba(245, 237, 207, 0.28); padding: 9px 11px; color: rgba(245, 237, 207, 0.86); background: rgba(12, 24, 29, 0.62); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; }
 
+.landing-sound-button { min-width: 92px; min-height: 44px; }
+
 .quiet-button:hover, .text-button:hover { border-color: var(--teal); color: var(--teal); }
 
 .live-board { position: absolute; top: 94px; right: max(22px, env(safe-area-inset-right)); width: min(210px, 25vw); padding: 7px 0; border-top: 1px solid rgba(245, 237, 207, 0.26); border-bottom: 1px solid rgba(245, 237, 207, 0.16); pointer-events: auto; }
@@ -222,7 +226,13 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
 
 .results-heading h2 { font-size: clamp(3.7rem, 6vw, 5.4rem); }
 
-.winner-block { margin: 24px 0 16px; padding: 14px 0 16px; border-top: 1px solid rgba(245, 237, 207, 0.22); border-bottom: 1px solid rgba(245, 237, 207, 0.22); }
+.winner-block { display: grid; grid-template-columns: minmax(142px, 0.46fr) minmax(0, 1fr); align-items: center; gap: 18px; margin: 24px 0 16px; padding: 10px 0 12px; border-top: 1px solid rgba(245, 237, 207, 0.22); border-bottom: 1px solid rgba(245, 237, 207, 0.22); }
+
+.winner-showcase { min-height: 150px; border-right: 1px solid rgba(245, 237, 207, 0.16); background: radial-gradient(ellipse at 50% 62%, rgba(128, 212, 189, 0.18), transparent 66%); }
+
+#winner-model-canvas { display: block; width: 100%; height: 150px; }
+
+.winner-copy { min-width: 0; }
 
 .winner-kicker { display: block; color: var(--teal); font-size: 0.62rem; font-weight: 900; letter-spacing: 0.18em; }
 
@@ -258,6 +268,7 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
   .setup-footer { flex-wrap: wrap; gap: 10px 18px; }
   .footer-credit { display: none; }
   .topline-note { display: none; }
+  .setup-topline-actions { margin-left: auto; }
   .race-meta-label { display: none; }
   .race-mode-label { display: none; }
   .race-duration { display: none; }
@@ -292,6 +303,9 @@ h1 em, h2 em { color: var(--gold); font-family: Georgia, "Times New Roman", seri
   .results-card { padding: 22px 18px; }
   .results-heading h2 { font-size: 3.8rem; }
   .result-stamp { width: 52px; min-width: 52px; font-size: 0.44rem; }
+  .winner-block { grid-template-columns: 112px minmax(0, 1fr); gap: 12px; }
+  .winner-showcase { min-height: 126px; }
+  #winner-model-canvas { height: 126px; }
   .standing-status { display: none; }
   .result-actions { align-items: stretch; flex-direction: column; gap: 8px; }
 }

@@ -100,6 +100,7 @@ export class DuckVisual {
   private readonly outfitGeometries: THREE.BufferGeometry[] = [];
   private readonly bikeWheels: THREE.Mesh[] = [];
   private readonly nameplate: THREE.Sprite;
+  private readonly contactShadow: THREE.Mesh;
   private readonly parts: DetachablePart[] = [];
   private readonly bodyMaterial: THREE.MeshPhysicalMaterial;
   private readonly wingMaterial: THREE.MeshStandardMaterial;
@@ -263,6 +264,7 @@ export class DuckVisual {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.015;
     shadow.scale.set(0.9, 0.68, 1);
+    this.contactShadow = shadow;
     this.root.add(shadow);
 
     this.buildOutfit(geometries, sharedOutfit);
@@ -301,7 +303,12 @@ export class DuckVisual {
     this.bike.visible = mode === 'road';
     this.waterGear.visible = mode === 'water';
     this.airGear.visible = mode === 'air';
+    this.contactShadow.visible = mode !== 'water';
     this.nameplateBaseY = mode === 'air' ? 2.44 : mode === 'water' ? 2.28 : 2.18;
+  }
+
+  setContactShadowVisible(visible: boolean): void {
+    this.contactShadow.visible = visible;
   }
 
   configureGameMaster(): void {

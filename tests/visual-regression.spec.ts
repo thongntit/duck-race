@@ -7,6 +7,7 @@ async function prepareDeterministicScreenshot(page: Page, stateName: string): Pr
     const hooks = window.__THREE_GAME_TEST_HOOKS__;
     if (!hooks) throw new Error('Missing deterministic Three.js test hooks.');
     hooks.seed(12345);
+    hooks.setMode('road');
     hooks.setReducedMotion(true);
     hooks.hideDebugUi(true);
     hooks.setState(name);

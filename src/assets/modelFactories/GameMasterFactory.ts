@@ -74,6 +74,16 @@ export class GameMasterVisual {
     this.duck.setEvent('none');
   }
 
+  setShadowsEnabled(enabled: boolean): void {
+    this.duck.setContactShadowVisible(enabled);
+    this.root.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = enabled;
+        node.receiveShadow = enabled;
+      }
+    });
+  }
+
   update(delta: number, elapsed: number): void {
     this.duck.update(delta, elapsed, 0);
     if (!this.throwProp) return;

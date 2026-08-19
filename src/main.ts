@@ -10,6 +10,15 @@ if (!canvas) {
 const game = new Game(canvas);
 game.start();
 
+const bootScreen = document.querySelector<HTMLElement>('#boot-screen');
+requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
+    document.body.dataset.appReady = 'true';
+    bootScreen?.classList.add('is-leaving');
+    window.setTimeout(() => bootScreen?.remove(), 300);
+  });
+});
+
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     game.dispose();

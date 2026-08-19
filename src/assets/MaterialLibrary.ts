@@ -53,22 +53,53 @@ export class MaterialLibrary {
     transparent: true,
     opacity: 0.9,
   });
+  readonly riverWater = new THREE.MeshPhysicalMaterial({
+    color: 0x056fb8,
+    roughness: 0.22,
+    metalness: 0.02,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.2,
+    transparent: true,
+    opacity: 0.74,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  readonly riverBed = new THREE.MeshStandardMaterial({
+    color: 0x083a69,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  readonly riverSand = new THREE.MeshStandardMaterial({
+    color: 0xc8a96a,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  readonly riverRock = new THREE.MeshStandardMaterial({
+    color: 0x3f5356,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  readonly riverLaneRope = new THREE.MeshStandardMaterial({
+    color: 0x2b573b,
+    roughness: 0.84,
+    metalness: 0.01,
+  });
+  readonly riverRopePost = new THREE.MeshStandardMaterial({
+    color: 0x405238,
+    roughness: 0.9,
+    metalness: 0.01,
+  });
+  readonly riverMoss = new THREE.MeshStandardMaterial({
+    color: 0x56864c,
+    roughness: 0.76,
+    metalness: 0.01,
+  });
   readonly waterFoam = new THREE.MeshStandardMaterial({
     color: 0x8edbd8,
     emissive: 0x194e53,
     emissiveIntensity: 0.28,
     roughness: 0.34,
     metalness: 0.04,
-  });
-  readonly airLane = new THREE.MeshPhysicalMaterial({
-    color: 0xb6e8f2,
-    emissive: 0x2b8ea5,
-    emissiveIntensity: 0.3,
-    roughness: 0.24,
-    metalness: 0.08,
-    clearcoat: 0.5,
-    transparent: true,
-    opacity: 0.62,
   });
   readonly airCloud = new THREE.MeshStandardMaterial({
     color: 0xeaf8f6,
@@ -188,8 +219,14 @@ export class MaterialLibrary {
       this.curb,
       this.curbLight,
       this.water,
+      this.riverWater,
+      this.riverBed,
+      this.riverSand,
+      this.riverRock,
+      this.riverLaneRope,
+      this.riverRopePost,
+      this.riverMoss,
       this.waterFoam,
-      this.airLane,
       this.airCloud,
       this.airGate,
       this.airBeacon,

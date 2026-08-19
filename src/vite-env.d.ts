@@ -5,6 +5,7 @@ interface ThreeGameDiagnostics {
   elapsed: number;
   state: 'setup' | 'countdown' | 'racing' | 'final' | 'complete';
   raceMode: 'road' | 'water' | 'air';
+  raceModeSelection: 'random' | 'road' | 'water' | 'air';
   courseLabel: string;
   raceTime: number;
   raceDuration: number;

@@ -1,10 +1,10 @@
-import { getRaceModeConfig, type RaceMode } from '../game/RaceMode';
+import { getRaceModeConfig, type RaceMode, type RaceModeSelection } from '../game/RaceMode';
 
 export type HudActions = {
   onStart: () => void;
   onReplay: () => void;
   onEditLineup: () => void;
-  onModeChange: (mode: RaceMode) => void;
+  onModeChange: (mode: RaceModeSelection) => void;
   onPause: () => void;
   onSound: () => void;
   onCamera: () => void;
@@ -44,6 +44,7 @@ export class Hud {
   private readonly editButton = this.getElement<HTMLButtonElement>('#edit-lineup');
   private readonly pauseButton = this.getElement<HTMLButtonElement>('#pause-button');
   private readonly soundButton = this.getElement<HTMLButtonElement>('#sound-button');
+  private readonly setupSoundButton = this.getElement<HTMLButtonElement>('#setup-sound-button');
   private readonly cameraButton = this.getElement<HTMLButtonElement>('#camera-button');
   private readonly resumeButton = this.getElement<HTMLButtonElement>('#resume-button');
   private readonly helper = this.getElement('#name-helper');
@@ -52,8 +53,8 @@ export class Hud {
   private isMuted = false;
   private toastTimer = 0;
   private countdownTimer = 0;
-  private selectedMode: RaceMode = 'road';
-  private onModeChange: (mode: RaceMode) => void = () => undefined;
+  private selectedMode: RaceModeSelection = 'random';
+  private onModeChange: (mode: RaceModeSelection) => void = () => undefined;
 
   constructor() {
     this.namesInput.addEventListener('input', () => this.refreshNameCount());
@@ -77,6 +78,7 @@ export class Hud {
     this.pauseButton.addEventListener('click', actions.onPause);
     this.resumeButton.addEventListener('click', actions.onPause);
     this.soundButton.addEventListener('click', actions.onSound);
+    this.setupSoundButton.addEventListener('click', actions.onSound);
     this.cameraButton.addEventListener('click', actions.onCamera);
   }
 
@@ -95,11 +97,11 @@ export class Hud {
     return Math.min(120, Math.max(5, Math.round(parsed)));
   }
 
-  readMode(): RaceMode {
+  readMode(): RaceModeSelection {
     return this.selectedMode;
   }
 
-  setMode(mode: RaceMode): void {
+  setMode(mode: RaceModeSelection): void {
     this.selectedMode = mode;
     const config = getRaceModeConfig(mode);
     for (const button of this.modeButtons) {
@@ -122,25 +124,32 @@ export class Hud {
     this.startButton.focus({ preventScroll: true });
   }
 
-  showRace(duration: number): void {
+  showRace(duration: number, mode: RaceMode): void {
     this.setupScreen.classList.add('is-hidden');
     this.raceHud.classList.remove('is-hidden');
     this.resultsScreen.classList.add('is-hidden');
     this.pauseScreen.classList.add('is-hidden');
     this.clearCountdown();
     this.durationLabel.textContent = `${Math.round(duration)}s RACE`;
-    this.modeLabel.textContent = getRaceModeConfig(this.selectedMode).courseLabel;
+    this.modeLabel.textContent = getRaceModeConfig(mode).courseLabel;
     this.setCameraView('Chase cam', true);
     this.setPaused(false);
   }
 
-  showResults(winner: string, winnerTime: number, rows: HudDuckRow[], mode: RaceMode): void {
+  showResults(
+    winner: string,
+    winnerTime: number,
+    rows: HudDuckRow[],
+    mode: RaceMode,
+    selection: RaceModeSelection = mode,
+  ): void {
     this.raceHud.classList.remove('is-hidden');
     this.resultsScreen.classList.remove('is-hidden');
     this.pauseScreen.classList.add('is-hidden');
     this.clearCountdown();
     this.setCameraView('Finish cam', false);
-    this.setMode(mode);
+    this.setMode(selection);
+    this.modeLabel.textContent = getRaceModeConfig(mode).courseLabel;
     this.winnerName.textContent = winner;
     this.winnerMeta.textContent = `${getRaceModeConfig(mode).label} · crossed the line in ${formatTime(winnerTime)} · fate approved`;
     this.standings.innerHTML = rows
@@ -241,8 +250,11 @@ export class Hud {
 
   setMuted(muted: boolean): void {
     this.isMuted = muted;
-    this.soundButton.textContent = muted ? 'Sound off' : 'Sound on';
-    this.soundButton.setAttribute('aria-pressed', String(muted));
+    for (const button of [this.soundButton, this.setupSoundButton]) {
+      button.textContent = muted ? 'Sound off' : 'Sound on';
+      button.setAttribute('aria-pressed', String(muted));
+      button.setAttribute('aria-label', muted ? 'Unmute game audio' : 'Mute game audio');
+    }
   }
 
   setCameraView(label: string, enabled = true): void {
@@ -300,8 +312,8 @@ export class Hud {
   }
 }
 
-function isRaceMode(value: string | undefined): value is RaceMode {
-  return value === 'road' || value === 'water' || value === 'air';
+function isRaceMode(value: string | undefined): value is RaceModeSelection {
+  return value === 'random' || value === 'road' || value === 'water' || value === 'air';
 }
 
 function formatTime(seconds: number): string {

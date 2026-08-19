@@ -59,114 +59,228 @@ export class WorldPropKit {
 
   private createWaterTrack(laneCount: number, startZ: number, finishZ: number): THREE.Group {
     const group = new THREE.Group();
-    group.name = 'tidalRunWorld';
+    group.name = 'deepRiverWorld';
     const trackLength = startZ - finishZ + 8;
     const centerZ = (startZ + finishZ) / 2;
+    const waterWidth = 20.8;
 
-    const waterGeometry = this.remember(new THREE.BoxGeometry(16.8, 0.34, trackLength));
-    const water = new THREE.Mesh(waterGeometry, this.materials.water);
-    water.name = 'tidalWaterSurface';
-    water.position.set(0, -0.28, centerZ);
-    water.receiveShadow = true;
+    const riverbedGeometry = this.remember(new THREE.BoxGeometry(waterWidth, 0.32, trackLength + 6));
+    const riverbed = new THREE.Mesh(riverbedGeometry, this.materials.riverBed);
+    riverbed.name = 'deepRiverbed';
+    riverbed.position.set(0, -1.92, centerZ);
+    group.add(riverbed);
+
+    const waterGeometry = this.remember(new THREE.PlaneGeometry(waterWidth, trackLength + 6));
+    const water = new THREE.Mesh(waterGeometry, this.materials.riverWater);
+    water.name = 'deepRiverWaterSurface';
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(0, -0.12, centerZ);
+    water.renderOrder = 3;
     group.add(water);
 
-    const laneGeometry = this.remember(new THREE.BoxGeometry(1.16, 0.045, trackLength - 1));
-    for (let lane = 0; lane < laneCount; lane += 1) {
-      const laneMesh = new THREE.Mesh(laneGeometry, lane % 2 === 0 ? this.materials.water : this.materials.waterFoam);
-      laneMesh.name = `waterLane_${lane + 1}`;
-      laneMesh.position.set(laneToX(lane, laneCount), -0.045, centerZ);
-      laneMesh.receiveShadow = true;
-      group.add(laneMesh);
-    }
+    const postRows = this.isMobile ? 4 : 5;
+    const ropeSpan = (trackLength - 3.2) / Math.max(1, postRows - 1);
+    const ropeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.32, -ropeSpan / 2),
+      new THREE.Vector3(0.035, 0.08, 0),
+      new THREE.Vector3(0, 0.32, ropeSpan / 2),
+    ]);
+    const ropeGeometry = this.remember(new THREE.TubeGeometry(ropeCurve, 10, 0.058, 5, false));
+    const ropes = new THREE.InstancedMesh(ropeGeometry, this.materials.riverLaneRope, (laneCount + 1) * (postRows - 1));
+    ropes.name = 'instancedSaggingMossyRiverLaneRopes';
+    const ropeMatrix = new THREE.Matrix4();
 
-    const waveGeometry = this.remember(new THREE.TorusGeometry(0.22, 0.018, 6, 16));
-    const waveRows = this.isMobile ? 7 : 11;
-    const waves = new THREE.InstancedMesh(waveGeometry, this.materials.waterFoam, laneCount * waveRows);
-    waves.name = 'instancedWakeMarkers';
-    const waveMatrix = new THREE.Matrix4();
-    let waveIndex = 0;
-    for (let lane = 0; lane < laneCount; lane += 1) {
-      for (let row = 0; row < waveRows; row += 1) {
-        waveMatrix.makeRotationX(Math.PI / 2);
-        waveMatrix.setPosition(
-          laneToX(lane, laneCount) + ((row % 2) - 0.5) * 0.42,
-          0.015,
-          centerZ - trackLength / 2 + 1.3 + row * (trackLength - 2.6) / Math.max(1, waveRows - 1),
-        );
-        waves.setMatrixAt(waveIndex++, waveMatrix);
-      }
-    }
-    waves.instanceMatrix.needsUpdate = true;
-    group.add(waves);
+    const postGeometry = this.remember(new THREE.CylinderGeometry(0.095, 0.13, 0.92, 6));
+    const posts = new THREE.InstancedMesh(postGeometry, this.materials.riverRopePost, (laneCount + 1) * postRows);
+    posts.name = 'instancedMossyRiverLanePosts';
+    const postMatrix = new THREE.Matrix4();
 
-    const buoyRows = this.isMobile ? 8 : 12;
-    const buoyGeometry = this.remember(new THREE.SphereGeometry(0.16, 10, 8));
-    const boundaryCount = (laneCount + 1) * buoyRows;
-    const hazardBuoys = new THREE.InstancedMesh(buoyGeometry, this.materials.hazard, Math.ceil(boundaryCount / 2));
-    const rewardBuoys = new THREE.InstancedMesh(buoyGeometry, this.materials.reward, Math.floor(boundaryCount / 2));
-    hazardBuoys.name = 'instancedHazardBuoys';
-    rewardBuoys.name = 'instancedRewardBuoys';
-    const buoyMatrix = new THREE.Matrix4();
-    let hazardIndex = 0;
-    let rewardIndex = 0;
+    const mossGeometry = this.remember(new THREE.ConeGeometry(0.052, 0.32, 4));
+    const moss = new THREE.InstancedMesh(mossGeometry, this.materials.riverMoss, (laneCount + 1) * postRows * 2);
+    moss.name = 'instancedMossOnRiverLanePosts';
+    const mossMatrix = new THREE.Matrix4();
+    let ropeIndex = 0;
+    let postIndex = 0;
+    let mossIndex = 0;
     for (let boundary = 0; boundary <= laneCount; boundary += 1) {
-      for (let row = 0; row < buoyRows; row += 1) {
-        buoyMatrix.makeTranslation(
-          (boundary - laneCount / 2) * 1.34,
-          0.12 + (row % 3) * 0.025,
-          centerZ - trackLength / 2 + 1.1 + row * (trackLength - 2.2) / Math.max(1, buoyRows - 1),
-        );
-        if ((boundary + row) % 2 === 0) hazardBuoys.setMatrixAt(hazardIndex++, buoyMatrix);
-        else rewardBuoys.setMatrixAt(rewardIndex++, buoyMatrix);
+      const laneX = (boundary - laneCount / 2) * 1.34;
+      for (let post = 0; post < postRows; post += 1) {
+        const postZ = centerZ - trackLength / 2 + 1.6 + post * ropeSpan;
+        postMatrix.makeTranslation(laneX, 0.34, postZ);
+        posts.setMatrixAt(postIndex++, postMatrix);
+        for (let frond = 0; frond < 2; frond += 1) {
+          mossMatrix.makeRotationY((boundary * 1.3 + post * 0.9 + frond * 1.8) % (Math.PI * 2));
+          mossMatrix.setPosition(
+            laneX + (frond === 0 ? -0.075 : 0.085),
+            0.66 + frond * 0.04,
+            postZ + (frond === 0 ? -0.07 : 0.075),
+          );
+          mossMatrix.scale(new THREE.Vector3(0.8 + frond * 0.16, 0.9 + ((boundary + post + frond) % 3) * 0.14, 0.8));
+          moss.setMatrixAt(mossIndex++, mossMatrix);
+        }
+        if (post < postRows - 1) {
+          ropeMatrix.makeTranslation(laneX, 0, postZ + ropeSpan / 2);
+          ropes.setMatrixAt(ropeIndex++, ropeMatrix);
+        }
       }
     }
-    hazardBuoys.instanceMatrix.needsUpdate = true;
-    rewardBuoys.instanceMatrix.needsUpdate = true;
-    hazardBuoys.castShadow = rewardBuoys.castShadow = true;
-    group.add(hazardBuoys, rewardBuoys);
+    ropes.instanceMatrix.needsUpdate = true;
+    posts.instanceMatrix.needsUpdate = true;
+    moss.instanceMatrix.needsUpdate = true;
+    group.add(ropes, posts, moss);
 
-    const dockGeometry = this.remember(new THREE.BoxGeometry(2.8, 0.54, trackLength + 5));
+    const sandGeometry = this.remember(new THREE.BoxGeometry(3.4, 0.34, trackLength + 9));
+    const bankGeometry = this.remember(new THREE.BoxGeometry(5.0, 0.5, trackLength + 10));
     for (const side of [-1, 1]) {
-      const dock = new THREE.Mesh(dockGeometry, this.materials.wood);
-      dock.name = side < 0 ? 'leftDock' : 'rightDock';
-      dock.position.set(side * 10.25, -0.16, centerZ);
-      dock.receiveShadow = true;
-      group.add(dock);
+      const sand = new THREE.Mesh(sandGeometry, this.materials.riverSand);
+      sand.name = side < 0 ? 'leftRiverShore' : 'rightRiverShore';
+      sand.position.set(side * 12.1, -0.3, centerZ);
+      group.add(sand);
+
+      const bank = new THREE.Mesh(bankGeometry, this.materials.grass);
+      bank.name = side < 0 ? 'leftRiverBank' : 'rightRiverBank';
+      bank.position.set(side * 16.25, -0.23, centerZ);
+      group.add(bank);
     }
 
-    const pilingGeometry = this.remember(new THREE.CylinderGeometry(0.13, 0.16, 1.1, 8));
-    const pilings = new THREE.InstancedMesh(pilingGeometry, this.materials.trim, this.isMobile ? 12 : 18);
-    pilings.name = 'instancedDockPilings';
-    const pilingMatrix = new THREE.Matrix4();
-    for (let index = 0; index < pilings.count; index += 1) {
+    const rockGeometry = this.remember(new THREE.DodecahedronGeometry(0.62, 0));
+    const rocks = new THREE.InstancedMesh(rockGeometry, this.materials.riverRock, this.isMobile ? 12 : 20);
+    rocks.name = 'instancedRiverbankRocks';
+    const rockMatrix = new THREE.Matrix4();
+    for (let index = 0; index < rocks.count; index += 1) {
       const side = index % 2 === 0 ? -1 : 1;
       const row = Math.floor(index / 2);
-      pilingMatrix.makeTranslation(side * 8.95, 0.24, centerZ - trackLength / 2 + 2 + row * (trackLength - 4) / Math.max(1, pilings.count / 2 - 1));
-      pilings.setMatrixAt(index, pilingMatrix);
+      rockMatrix.makeRotationY(index * 0.57);
+      rockMatrix.setPosition(
+        side * (11.15 + (row % 3) * 0.78),
+        -0.02 + (row % 2) * 0.06,
+        centerZ - trackLength / 2 + 2.5 + row * (trackLength - 5) / Math.max(1, rocks.count / 2 - 1),
+      );
+      rockMatrix.scale(new THREE.Vector3(0.75 + (row % 3) * 0.24, 0.56 + (row % 2) * 0.18, 0.68 + (row % 2) * 0.2));
+      rocks.setMatrixAt(index, rockMatrix);
     }
-    pilings.instanceMatrix.needsUpdate = true;
-    pilings.castShadow = true;
-    group.add(pilings);
+    rocks.instanceMatrix.needsUpdate = true;
+    group.add(rocks);
 
-    const islandGeometry = this.remember(new THREE.DodecahedronGeometry(0.9, 1));
-    const islands = new THREE.InstancedMesh(islandGeometry, this.materials.grass, this.isMobile ? 6 : 10);
-    islands.name = 'instancedTidalIslands';
-    const islandMatrix = new THREE.Matrix4();
-    for (let index = 0; index < islands.count; index += 1) {
+    const reedGeometry = this.remember(new THREE.ConeGeometry(0.09, 0.95, 5));
+    const reeds = new THREE.InstancedMesh(reedGeometry, this.materials.grass, this.isMobile ? 16 : 28);
+    reeds.name = 'instancedRiverbankReeds';
+    const reedMatrix = new THREE.Matrix4();
+    for (let index = 0; index < reeds.count; index += 1) {
       const side = index % 2 === 0 ? -1 : 1;
       const row = Math.floor(index / 2);
-      islandMatrix.makeTranslation(side * (12.1 + (row % 2) * 0.8), -0.02, centerZ - 13 + row * 6.3);
-      islandMatrix.multiply(new THREE.Matrix4().makeScale(1.25, 0.35, 0.72));
-      islands.setMatrixAt(index, islandMatrix);
+      reedMatrix.makeRotationY(index * 0.43);
+      reedMatrix.setPosition(
+        side * (10.82 + (row % 3) * 0.26),
+        0.22,
+        centerZ - trackLength / 2 + 1.5 + row * (trackLength - 3) / Math.max(1, reeds.count / 2 - 1),
+      );
+      reeds.setMatrixAt(index, reedMatrix);
     }
-    islands.instanceMatrix.needsUpdate = true;
-    islands.receiveShadow = true;
-    group.add(islands);
+    reeds.instanceMatrix.needsUpdate = true;
+    group.add(reeds);
+    this.addRiverbankWildlife(group, centerZ, trackLength);
 
     this.addStartAndFinish(group, startZ, finishZ);
-    group.add(this.createGate('WAKE', finishZ + 0.6, laneCount, true));
+    group.add(this.createGate('RIVER', finishZ + 0.6, laneCount, true));
     this.addClouds(group);
     return group;
+  }
+
+  private addRiverbankWildlife(group: THREE.Group, centerZ: number, trackLength: number): void {
+    const wildlife = new THREE.Group();
+    wildlife.name = 'riverbankWildlife';
+    const bodyGeometry = this.remember(new THREE.DodecahedronGeometry(0.42, 1));
+    const headGeometry = this.remember(new THREE.SphereGeometry(0.24, 10, 7));
+    const eyeGeometry = this.remember(new THREE.SphereGeometry(0.065, 8, 6));
+    const legGeometry = this.remember(new THREE.CylinderGeometry(0.032, 0.042, 0.8, 6));
+    const beakGeometry = this.remember(new THREE.ConeGeometry(0.09, 0.48, 4));
+    const frogCount = this.isMobile ? 3 : 5;
+
+    for (let index = 0; index < frogCount; index += 1) {
+      const side = index % 2 === 0 ? -1 : 1;
+      const frog = new THREE.Group();
+      frog.name = `riverFrog_${index + 1}`;
+      frog.position.set(side * (11.35 + (index % 3) * 0.24), 0.14, centerZ - trackLength / 2 + 5 + index * (trackLength - 9) / Math.max(1, frogCount - 1));
+      frog.rotation.y = side * (0.7 + (index % 2) * 0.24);
+      frog.scale.setScalar(0.88 + (index % 2) * 0.12);
+      frog.userData.wildlife = { baseY: frog.position.y, phase: index * 1.7, kind: 'frog' };
+
+      const body = new THREE.Mesh(bodyGeometry, this.materials.riverMoss);
+      body.name = 'frogBody';
+      body.scale.set(1.15, 0.58, 0.9);
+      const head = new THREE.Mesh(headGeometry, this.materials.riverMoss);
+      head.name = 'frogHead';
+      head.position.set(0, 0.18, -0.3);
+      for (const eyeX of [-0.13, 0.13]) {
+        const eye = new THREE.Mesh(eyeGeometry, this.materials.white);
+        eye.position.set(eyeX, 0.31, -0.39);
+        const pupil = new THREE.Mesh(this.remember(new THREE.SphereGeometry(0.026, 6, 5)), this.materials.black);
+        pupil.position.set(eyeX, 0.31, -0.448);
+        frog.add(eye, pupil);
+      }
+      frog.add(body, head);
+      wildlife.add(frog);
+    }
+
+    const capybaraCount = this.isMobile ? 2 : 3;
+    for (let index = 0; index < capybaraCount; index += 1) {
+      const side = index % 2 === 0 ? 1 : -1;
+      const capybara = new THREE.Group();
+      capybara.name = `riverCapybara_${index + 1}`;
+      capybara.position.set(side * (14.25 + (index % 2) * 0.9), 0.22, centerZ - 10 + index * 8.7);
+      capybara.rotation.y = side * (index % 2 === 0 ? -0.65 : 0.72);
+      capybara.scale.setScalar(0.98 + (index % 2) * 0.12);
+      capybara.userData.wildlife = { baseY: capybara.position.y, phase: 0.9 + index * 1.9, kind: 'capybara' };
+
+      const body = new THREE.Mesh(bodyGeometry, this.materials.wood);
+      body.name = 'capybaraBody';
+      body.scale.set(1.48, 0.72, 1.12);
+      const head = new THREE.Mesh(headGeometry, this.materials.wood);
+      head.name = 'capybaraHead';
+      head.position.set(0, 0.05, -0.42);
+      head.scale.set(1.12, 0.88, 1.06);
+      const snout = new THREE.Mesh(this.remember(new THREE.SphereGeometry(0.12, 8, 6)), this.materials.riverRock);
+      snout.position.set(0, -0.015, -0.63);
+      for (const earX of [-0.15, 0.15]) {
+        const ear = new THREE.Mesh(this.remember(new THREE.SphereGeometry(0.075, 7, 5)), this.materials.wood);
+        ear.position.set(earX, 0.25, -0.37);
+        capybara.add(ear);
+      }
+      capybara.add(body, head, snout);
+      wildlife.add(capybara);
+    }
+
+    const heronCount = this.isMobile ? 1 : 2;
+    for (let index = 0; index < heronCount; index += 1) {
+      const side = index === 0 ? -1 : 1;
+      const heron = new THREE.Group();
+      heron.name = `riverHeron_${index + 1}`;
+      heron.position.set(side * 12.65, 0.2, centerZ + (index === 0 ? 8.8 : -10.8));
+      heron.rotation.y = side * 0.38;
+      heron.userData.wildlife = { baseY: heron.position.y, phase: 3.2 + index * 1.4, kind: 'heron' };
+
+      const body = new THREE.Mesh(bodyGeometry, this.materials.white);
+      body.name = 'heronBody';
+      body.position.y = 1.05;
+      body.scale.set(0.78, 1.25, 0.7);
+      const neck = new THREE.Mesh(this.remember(new THREE.CylinderGeometry(0.1, 0.13, 1.05, 8)), this.materials.white);
+      neck.position.set(0, 1.82, -0.04);
+      neck.rotation.z = -0.16;
+      const head = new THREE.Mesh(headGeometry, this.materials.white);
+      head.position.set(-0.08, 2.32, -0.1);
+      const beak = new THREE.Mesh(beakGeometry, this.materials.hazard);
+      beak.position.set(-0.08, 2.3, -0.37);
+      beak.rotation.x = -Math.PI / 2;
+      for (const legX of [-0.12, 0.12]) {
+        const leg = new THREE.Mesh(legGeometry, this.materials.riverRock);
+        leg.position.set(legX, 0.4, 0.03);
+        heron.add(leg);
+      }
+      heron.add(body, neck, head, beak);
+      wildlife.add(heron);
+    }
+    group.add(wildlife);
   }
 
   private createAirTrack(laneCount: number, startZ: number, finishZ: number): THREE.Group {
@@ -176,45 +290,49 @@ export class WorldPropKit {
     const centerZ = (startZ + finishZ) / 2;
     const config = getRaceModeConfig('air');
 
-    const cloudDeckGeometry = this.remember(new THREE.BoxGeometry(18.8, 0.48, trackLength));
-    const cloudDeck = new THREE.Mesh(cloudDeckGeometry, this.materials.airCloud);
-    cloudDeck.name = 'cloudDeck';
-    cloudDeck.position.set(0, -2.1, centerZ);
-    cloudDeck.receiveShadow = true;
-    group.add(cloudDeck);
-
-    const laneGeometry = this.remember(new THREE.BoxGeometry(1.06, 0.07, trackLength - 1));
-    for (let lane = 0; lane < laneCount; lane += 1) {
-      const laneMesh = new THREE.Mesh(laneGeometry, this.materials.airLane);
-      laneMesh.name = `airLane_${lane + 1}`;
-      laneMesh.position.set(laneToX(lane, laneCount), config.duckHeight(lane, laneCount), centerZ);
-      laneMesh.receiveShadow = true;
-      group.add(laneMesh);
-    }
-
-    const markerGeometry = this.remember(new THREE.BoxGeometry(0.84, 0.045, 0.32));
-    const markerRows = this.isMobile ? 8 : 13;
-    const markers = new THREE.InstancedMesh(markerGeometry, this.materials.airBeacon, laneCount * markerRows);
-    markers.name = 'instancedSkywayMarkers';
-    const markerMatrix = new THREE.Matrix4();
-    let markerIndex = 0;
-    for (let lane = 0; lane < laneCount; lane += 1) {
-      for (let row = 0; row < markerRows; row += 1) {
-        markerMatrix.makeTranslation(
-          laneToX(lane, laneCount),
-          config.duckHeight(lane, laneCount) + 0.08,
-          centerZ - trackLength / 2 + 1.2 + row * (trackLength - 2.4) / Math.max(1, markerRows - 1),
+    const cloudLineCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.88, -trackLength / 2 + 0.8),
+      new THREE.Vector3(0.16, 0.64, -trackLength / 4),
+      new THREE.Vector3(-0.12, 0.73, -trackLength / 12),
+      new THREE.Vector3(0.13, 0.61, trackLength / 7),
+      new THREE.Vector3(-0.08, 0.74, trackLength / 3),
+      new THREE.Vector3(0, 0.88, trackLength / 2 - 0.8),
+    ]);
+    const cloudLineGeometry = this.remember(new THREE.TubeGeometry(cloudLineCurve, this.isMobile ? 22 : 34, 0.068, 6, false));
+    const cloudSeparators = new THREE.InstancedMesh(cloudLineGeometry, this.materials.airCloud, laneCount + 1);
+    cloudSeparators.name = 'instancedContinuousCloudLaneSeparators';
+    const cloudLineMatrix = new THREE.Matrix4();
+    const cloudPuffGeometry = this.remember(new THREE.DodecahedronGeometry(0.38, 1));
+    const cloudPuffRows = this.isMobile ? 10 : 14;
+    const cloudPuffs = new THREE.InstancedMesh(cloudPuffGeometry, this.materials.airCloud, (laneCount + 1) * cloudPuffRows);
+    cloudPuffs.name = 'instancedPuffyCloudLaneSeparators';
+    const cloudPuffMatrix = new THREE.Matrix4();
+    let cloudPuffIndex = 0;
+    for (let boundary = 0; boundary <= laneCount; boundary += 1) {
+      const laneX = (boundary - laneCount / 2) * 1.34;
+      cloudLineMatrix.makeTranslation(laneX, 0, centerZ);
+      cloudSeparators.setMatrixAt(boundary, cloudLineMatrix);
+      for (let puff = 0; puff < cloudPuffRows; puff += 1) {
+        const progress = puff / Math.max(1, cloudPuffRows - 1);
+        const point = cloudLineCurve.getPointAt(progress);
+        const scale = 0.84 + ((boundary + puff) % 3) * 0.06;
+        cloudPuffMatrix.compose(
+          new THREE.Vector3(laneX + point.x, point.y + 0.035 + ((puff % 2) - 0.5) * 0.025, centerZ + point.z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, (boundary * 0.7 + puff * 0.45) % (Math.PI * 2), 0)),
+          new THREE.Vector3(0.55 * scale, 0.22 * scale, 0.65 * scale),
         );
-        markers.setMatrixAt(markerIndex++, markerMatrix);
+        cloudPuffs.setMatrixAt(cloudPuffIndex++, cloudPuffMatrix);
       }
     }
-    markers.instanceMatrix.needsUpdate = true;
-    group.add(markers);
+    cloudSeparators.instanceMatrix.needsUpdate = true;
+    cloudPuffs.instanceMatrix.needsUpdate = true;
+    group.add(cloudSeparators, cloudPuffs);
 
     const gateHeight = config.duckHeight(Math.floor(laneCount / 2), laneCount) + 0.45;
     group.add(this.createAirGate(startZ, 'LAUNCH', gateHeight, false));
     group.add(this.createAirGate(finishZ, 'FINISH', gateHeight, true));
     this.addAirCloudBanks(group, centerZ);
+    this.addAirBirdFlock(group, centerZ);
     this.addAirBeacons(group, centerZ, trackLength);
     return group;
   }
@@ -247,6 +365,8 @@ export class WorldPropKit {
   }
 
   private addAirCloudBanks(group: THREE.Group, centerZ: number): void {
+    const bankGroup = new THREE.Group();
+    bankGroup.name = 'driftingAirCloudBanks';
     const cloudGeometry = this.remember(new THREE.DodecahedronGeometry(1.25, 1));
     const cloudCount = this.isMobile ? 10 : 18;
     const clouds = new THREE.InstancedMesh(cloudGeometry, this.materials.airCloud, cloudCount);
@@ -265,7 +385,48 @@ export class WorldPropKit {
     }
     clouds.instanceMatrix.needsUpdate = true;
     clouds.receiveShadow = true;
-    group.add(clouds);
+    bankGroup.add(clouds);
+    group.add(bankGroup);
+  }
+
+  private addAirBirdFlock(group: THREE.Group, centerZ: number): void {
+    const flock = new THREE.Group();
+    flock.name = 'airBirdFlock';
+    const bodyGeometry = this.remember(new THREE.DodecahedronGeometry(0.12, 0));
+    const leftWingGeometry = this.remember(new THREE.BufferGeometry());
+    leftWingGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      0, 0, 0, -0.12, 0, -0.24, -0.42, 0, 0.1,
+    ]), 3));
+    leftWingGeometry.computeVertexNormals();
+    const rightWingGeometry = this.remember(new THREE.BufferGeometry());
+    rightWingGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      0, 0, 0, 0.42, 0, 0.1, 0.12, 0, -0.24,
+    ]), 3));
+    rightWingGeometry.computeVertexNormals();
+    const birdCount = this.isMobile ? 6 : 10;
+    for (let index = 0; index < birdCount; index += 1) {
+      const row = Math.floor(index / 3);
+      const column = index % 3;
+      const scale = 0.72 + (index % 3) * 0.16;
+      const bird = new THREE.Group();
+      bird.name = `airBird_${index + 1}`;
+      bird.position.set((column - 1) * 0.78 + row * 0.16, 5.1 + (index % 4) * 0.26, centerZ - 5.5 + row * 0.58);
+      bird.scale.setScalar(scale);
+      bird.rotation.y = 0.18;
+      bird.userData.flight = { baseX: bird.position.x, baseY: bird.position.y, phase: index * 0.87 };
+
+      const body = new THREE.Mesh(bodyGeometry, this.materials.black);
+      body.name = 'birdBody';
+      body.position.set(0, 0.035, -0.05);
+      body.scale.set(1.1, 0.6, 1.45);
+      const leftWing = new THREE.Mesh(leftWingGeometry, this.materials.black);
+      leftWing.name = 'leftBirdWing';
+      const rightWing = new THREE.Mesh(rightWingGeometry, this.materials.black);
+      rightWing.name = 'rightBirdWing';
+      bird.add(body, leftWing, rightWing);
+      flock.add(bird);
+    }
+    group.add(flock);
   }
 
   private addAirBeacons(group: THREE.Group, centerZ: number, trackLength: number): void {

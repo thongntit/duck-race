@@ -1,7 +1,39 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('race worlds', () => {
-  test('water mode swaps in the tidal course and completes', async ({ page }) => {
+  test('random mode is the default and resolves from the seed', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/');
+    await expect(page.locator('[data-race-mode="random"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#start-button')).toContainText('Start random race');
+    const setup = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+    expect(setup?.raceModeSelection).toBe('random');
+
+    await page.evaluate(() => {
+      const hooks = window.__THREE_GAME_TEST_HOOKS__;
+      hooks?.seed(20260819);
+      hooks?.setMode('random');
+      hooks?.setState('active-play');
+    });
+    await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.state === 'racing');
+    const first = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+    expect(first?.raceModeSelection).toBe('random');
+    expect(['road', 'water', 'air']).toContain(first?.raceMode);
+
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('setup'));
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('active-play'));
+    await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.state === 'racing');
+    const second = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
+    expect(second?.raceMode).toBe(first?.raceMode);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('water mode swaps in the deep river course and completes', async ({ page }) => {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
@@ -14,8 +46,9 @@ test.describe('race worlds', () => {
 
     const setup = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__);
     expect(setup?.raceMode).toBe('water');
-    expect(setup?.courseLabel).toBe('TIDAL RUN');
+    expect(setup?.courseLabel).toBe('RIVER RUN');
     expect(setup?.bikeCount).toBe(0);
+    expect(setup?.quality.shadowMap).toBe(0);
 
     await page.locator('#duration-input').fill('5');
     await page.locator('#start-button').click();
