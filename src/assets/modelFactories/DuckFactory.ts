@@ -102,6 +102,7 @@ export class DuckVisual {
   private readonly nameplate: THREE.Sprite;
   private readonly contactShadow: THREE.Mesh;
   private readonly parts: DetachablePart[] = [];
+  private readonly proceduralCore: THREE.Object3D[] = [];
   private readonly bodyMaterial: THREE.MeshPhysicalMaterial;
   private readonly wingMaterial: THREE.MeshStandardMaterial;
   private readonly beakMaterial: THREE.MeshStandardMaterial;
@@ -115,6 +116,7 @@ export class DuckVisual {
   });
   private readonly nameTexture: THREE.CanvasTexture;
   private readonly baseScale = new THREE.Vector3(1, 1, 1);
+  private generatedModel: THREE.Group | null = null;
   private nameplateBaseY = 2.18;
   private event: DuckEventVisual = 'none';
   private raceMode: RaceMode = 'road';
@@ -175,6 +177,7 @@ export class DuckVisual {
     body.castShadow = true;
     body.receiveShadow = true;
     this.root.add(body);
+    this.proceduralCore.push(body);
     this.parts.push(this.makePart(body, new THREE.Vector3(0.24, 0.03, -0.2), new THREE.Vector3(0.3, -0.22, 0.2)));
 
     const collar = new THREE.Mesh(geometries.collar, this.scarfMaterial);
@@ -184,6 +187,7 @@ export class DuckVisual {
     collar.scale.set(0.75, 0.75, 0.75);
     collar.castShadow = true;
     this.root.add(collar);
+    this.proceduralCore.push(collar);
     this.parts.push(this.makePart(collar, new THREE.Vector3(0.08, 0.04, -0.02), new THREE.Vector3(-0.2, 0.2, 0.1)));
 
     this.head.name = 'duckHead';
@@ -224,17 +228,20 @@ export class DuckVisual {
     brow.castShadow = true;
     this.head.add(brow);
     this.root.add(this.head);
+    this.proceduralCore.push(this.head);
     this.parts.push(this.makePart(this.head, new THREE.Vector3(0.2, 0.03, -0.28), new THREE.Vector3(-0.28, 0.18, -0.24)));
 
     this.configureWing(this.wingLeft, -1, geometries.wing);
     this.configureWing(this.wingRight, 1, geometries.wing);
     this.root.add(this.wingLeft, this.wingRight);
+    this.proceduralCore.push(this.wingLeft, this.wingRight);
     this.parts.push(this.makePart(this.wingLeft, new THREE.Vector3(-0.32, 0.15, -0.02), new THREE.Vector3(0.5, 0.2, -0.4)));
     this.parts.push(this.makePart(this.wingRight, new THREE.Vector3(0.32, 0.15, -0.02), new THREE.Vector3(-0.5, -0.2, 0.4)));
 
     this.configureFoot(this.footLeft, -1, geometries.foot);
     this.configureFoot(this.footRight, 1, geometries.foot);
     this.root.add(this.footLeft, this.footRight);
+    this.proceduralCore.push(this.footLeft, this.footRight);
     this.parts.push(this.makePart(this.footLeft, new THREE.Vector3(-0.32, -0.07, -0.3), new THREE.Vector3(-0.2, 0.3, 0.45)));
     this.parts.push(this.makePart(this.footRight, new THREE.Vector3(0.32, -0.07, -0.3), new THREE.Vector3(0.2, -0.3, -0.45)));
 
@@ -248,6 +255,7 @@ export class DuckVisual {
       this.tail.add(feather);
     }
     this.root.add(this.tail);
+    this.proceduralCore.push(this.tail);
     this.parts.push(this.makePart(this.tail, new THREE.Vector3(0.22, 0.1, 0.14), new THREE.Vector3(0.15, 0.4, -0.2)));
     if (this.isMobile) this.tail.visible = false;
 
@@ -258,6 +266,7 @@ export class DuckVisual {
     signal.rotation.x = Math.PI / 2;
     if (this.isMobile) signal.visible = false;
     this.root.add(signal);
+    this.proceduralCore.push(signal);
 
     const shadow = new THREE.Mesh(geometries.shadow, this.shadowMaterial);
     shadow.name = 'contactShadow';
@@ -316,6 +325,40 @@ export class DuckVisual {
     this.baseScale.setScalar(1.14);
     this.nameplateBaseY = 2.28;
     this.nameplate.scale.set(1.74, 0.42, 1);
+  }
+
+  get usesGeneratedModel(): boolean {
+    return this.generatedModel !== null;
+  }
+
+  setGeneratedModel(template: THREE.Group): void {
+    if (this.generatedModel) return;
+
+    const model = template.clone(true);
+    model.name = 'tripoDuckModel';
+    // Tripo's generated duck faces +X; the race course advances toward -Z.
+    model.rotation.set(0, Math.PI / 2, 0);
+    model.updateMatrixWorld(true);
+
+    const sourceBounds = new THREE.Box3().setFromObject(model);
+    const sourceSize = sourceBounds.getSize(new THREE.Vector3());
+    if (sourceSize.y <= 0) return;
+
+    const targetHeight = 1.82;
+    model.scale.setScalar(targetHeight / sourceSize.y);
+    model.updateMatrixWorld(true);
+    const normalizedBounds = new THREE.Box3().setFromObject(model);
+    const normalizedCenter = normalizedBounds.getCenter(new THREE.Vector3());
+    model.position.set(
+      -normalizedCenter.x,
+      0.06 - normalizedBounds.min.y,
+      -normalizedCenter.z,
+    );
+
+    this.generatedModel = model;
+    this.root.add(model);
+    this.parts.push(this.makePart(model, new THREE.Vector3(0.22, 0.04, -0.18), new THREE.Vector3(-0.18, 0.24, 0.18)));
+    for (const object of this.proceduralCore) object.visible = false;
   }
 
   triggerFallApart(seed: number): void {

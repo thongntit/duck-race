@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { TripoDuckAsset } from '../assets/TripoDuckAsset';
 import { DuckFactory, type DuckEventVisual, type DuckVisual } from '../assets/modelFactories/DuckFactory';
 import { GameMasterVisual, type GameMasterThrowKind } from '../assets/modelFactories/GameMasterFactory';
 import { laneToX, WorldPropKit } from '../assets/modelFactories/WorldPropKit';
@@ -77,6 +78,7 @@ export class Game {
   private readonly camera = new THREE.PerspectiveCamera(49, 1, 0.1, 100);
   private readonly materials = new MaterialLibrary();
   private readonly worldKit = new WorldPropKit(this.materials);
+  private readonly generatedDuckAsset = new TripoDuckAsset();
   private readonly duckFactory = new DuckFactory(this.materials);
   private readonly gameMaster = new GameMasterVisual(this.duckFactory, this.materials);
   private readonly vfx = new VfxSystem(this.scene);
@@ -95,6 +97,9 @@ export class Game {
   private readonly packCenter = new THREE.Vector3();
   private readonly lastPackCenter = new THREE.Vector3();
   private readonly environmentTexture: THREE.Texture | null = null;
+  readonly ready: Promise<void>;
+  private generatedDuckTemplate: THREE.Group | null = null;
+  private disposed = false;
   private readonly sessionSeed = readSessionSeed();
   private currentRaceSeed = this.sessionSeed;
   private rng = createSeededRandom(this.sessionSeed);
@@ -126,6 +131,16 @@ export class Game {
   private raceMode: RaceMode = 'road';
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    this.ready = this.generatedDuckAsset.ready
+      .then((template) => {
+        if (!template || this.disposed) return;
+        this.generatedDuckTemplate = template;
+        for (const duck of this.ducks) duck.visual.setGeneratedModel(template);
+        this.publishDiagnostics();
+      })
+      .catch((error) => {
+        console.warn('[Game] Generated duck asset failed; procedural duck remains active.', error);
+      });
     this.renderer = createRenderer(canvas);
     this.renderer.toneMappingExposure = 1.08;
     this.createScene();
@@ -154,11 +169,13 @@ export class Game {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.loop.stop();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pointerdown', this.onFirstInteraction);
     this.audio.dispose();
     this.clearDucks();
+    this.generatedDuckAsset.dispose();
     this.gameMaster.dispose();
     this.vfx.dispose();
     this.winnerShowcase.dispose();
@@ -355,6 +372,7 @@ export class Game {
         this.raceMode,
         verticalOffset,
       );
+      if (this.generatedDuckTemplate) visual.setGeneratedModel(this.generatedDuckTemplate);
       const duck: RaceDuck = {
         name: normalizedNames[index],
         lane,
@@ -915,6 +933,7 @@ export class Game {
       countdownStep: this.state === 'countdown' ? Math.ceil(this.countdown) : 0,
       winner: this.winner,
       duckCount: this.ducks.length,
+      generatedDuckCount: this.ducks.filter((duck) => duck.visual.usesGeneratedModel).length,
       bikeCount: this.ducks.reduce(
         (count, duck) => count + (duck.visual.root.getObjectByName('duckBike')?.visible ? 1 : 0),
         0,

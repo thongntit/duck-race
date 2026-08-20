@@ -6,6 +6,7 @@ export class WinnerShowcase {
   private readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
   private readonly pedestal: THREE.Mesh;
   private champion: THREE.Group | null = null;
+  private championYaw = Math.PI - 0.28;
   private width = 0;
   private height = 0;
 
@@ -36,7 +37,8 @@ export class WinnerShowcase {
     const champion = source.clone(true);
     champion.name = 'winnerShowcaseDuck';
     champion.position.set(0, 0.08, 0);
-    champion.rotation.set(0, Math.PI - 0.28, 0);
+    this.championYaw = source.getObjectByName('tripoDuckModel') ? Math.PI + 0.18 : Math.PI - 0.28;
+    champion.rotation.set(0, this.championYaw, 0);
     champion.scale.setScalar(1.04);
     champion.traverse((object) => {
       if (object.name === 'nameplate' || object.name === 'contactShadow') object.visible = false;
@@ -63,7 +65,7 @@ export class WinnerShowcase {
       this.camera.updateProjectionMatrix();
     }
     if (!reducedMotion) {
-      this.champion.rotation.y = Math.PI - 0.28 + Math.sin(elapsed * 0.82) * 0.3;
+      this.champion.rotation.y = this.championYaw + Math.sin(elapsed * 0.82) * 0.3;
       this.champion.position.y = 0.08 + Math.sin(elapsed * 1.6) * 0.045;
     }
     this.renderer.render(this.scene, this.camera);

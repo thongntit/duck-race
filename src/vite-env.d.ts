@@ -13,6 +13,7 @@ interface ThreeGameDiagnostics {
   countdownStep: number;
   winner: string;
   duckCount: number;
+  generatedDuckCount: number;
   bikeCount: number;
   leaderProgress: number;
   cameraView: string;
