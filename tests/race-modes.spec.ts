@@ -1,6 +1,22 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('race worlds', () => {
+  test('Enter in the lineup input creates a new line without starting the race', async ({ page }) => {
+    await page.goto('/');
+
+    const namesInput = page.locator('#names-input');
+    await namesInput.fill('Waddles\nMayo');
+    await namesInput.evaluate((element) => {
+      const textarea = element as HTMLTextAreaElement;
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    });
+    await namesInput.press('Enter');
+
+    await expect(namesInput).toHaveValue('Waddles\nMayo\n');
+    await expect.poll(async () => (await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__))?.state).toBe('setup');
+  });
+
   test('random mode is the default and resolves from the seed', async ({ page }) => {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];

@@ -804,6 +804,8 @@ export class Game {
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;
+
     if (event.code === 'KeyP') {
       event.preventDefault();
       this.togglePause();
