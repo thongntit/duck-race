@@ -11,11 +11,13 @@ const game = new Game(canvas);
 game.start();
 
 const bootScreen = document.querySelector<HTMLElement>('#boot-screen');
-requestAnimationFrame(() => {
+void game.ready.then(() => {
   requestAnimationFrame(() => {
-    document.body.dataset.appReady = 'true';
-    bootScreen?.classList.add('is-leaving');
-    window.setTimeout(() => bootScreen?.remove(), 300);
+    requestAnimationFrame(() => {
+      document.body.dataset.appReady = 'true';
+      bootScreen?.classList.add('is-leaving');
+      window.setTimeout(() => bootScreen?.remove(), 300);
+    });
   });
 });
 
